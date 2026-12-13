@@ -1,4 +1,4 @@
-"""The USB link to the panel: identity handshake, line framing, layout and image transfer."""
+"""The shared USB and Ethernet panel protocol: identity handshake, line framing, layout and image transfer."""
 from collections import OrderedDict
 import hashlib
 import json
@@ -74,8 +74,8 @@ class MessageTooLong(OSError):
 
 class PanelSerial:
     """Serialized writes and byte-based framing retain split UTF-8 and newlines."""
-    def __init__(self, port, log, baud=None):
-        if serial is None:
+    def __init__(self, port, log, baud=None, *, stream=None):
+        if serial is None and stream is None:
             raise RuntimeError('Install host/requirements.txt first')
         self.log = log
         self.write_lock = threading.RLock()
@@ -85,17 +85,21 @@ class PanelSerial:
         self.asset_done = threading.Event()
         self.asset_reply = ''
         self.assets_sent = OrderedDict()  # name -> decoded bytes on the panel, oldest first
-        self.ser = serial.Serial()
-        if baud is None:
-            from host_runtime import port_baud
-            baud = port_baud(port)
-        self.ser.port, self.ser.baudrate = port, baud
-        self.ser.timeout, self.ser.write_timeout = 0.1, 2
-        self.ser.dtr = self.ser.rts = False  # on the UART boards these lines drive EN and IO0
-        # On Linux this takes flock, which esptool and idf.py also take, so they see a busy port instead of flashing
-        # through the host's pings. A monitor that does not lock can still open it. Windows opens ports exclusively.
-        self.ser.exclusive = True
-        self.ser.open()
+        self.transport = 'ethernet' if stream is not None else 'usb'
+        if stream is not None:
+            self.ser = stream
+        else:
+            self.ser = serial.Serial()
+            if baud is None:
+                from host_runtime import port_baud
+                baud = port_baud(port)
+            self.ser.port, self.ser.baudrate = port, baud
+            self.ser.timeout, self.ser.write_timeout = 0.1, 2
+            self.ser.dtr = self.ser.rts = False  # on the UART boards these lines drive EN and IO0
+            # On Linux this takes flock, which esptool and idf.py also take, so they see a busy port instead of flashing
+            # through the host's pings. A monitor that does not lock can still open it. Windows opens ports exclusively.
+            self.ser.exclusive = True
+            self.ser.open()
         self.info = {}
         try:
             self.verify()

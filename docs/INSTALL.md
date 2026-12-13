@@ -111,6 +111,8 @@ Under the package list the dialog says when the panel already has that version, 
 - On a panel with old single-slot firmware, the first update to A/B firmware must be a *Full install*. The installer says so.
 - A panel with firmware this host cannot talk to, such as the Wi-Fi beta, also needs a *Full install*. The installer says so.
 
+If your GUITION v3 has an RJ45 socket and an IP101, you can [pair it over USB and switch to Ethernet](ETHERNET.md#pair-once-over-usb) after installation. Keep a USB data cable for firmware updates.
+
 ### Update the panel firmware
 
 When the panel's firmware is older than Tessera, the status bar says so and offers *Update firmware …*. *Not now*

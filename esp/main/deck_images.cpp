@@ -122,6 +122,9 @@ uint32_t deck_image_generation() {
     std::lock_guard<std::mutex> guard(lock);
     return generation;
 }
+void deck_image_abort() {
+    pending.clear();staging.clear();expected=0;acking=false;
+}
 bool deck_image_command(const char* line,std::string& response) {
     if(!strncmp(line,"AD_IMG_BEGIN ",13)) {
         char id[32]{},mode[4]{},extra;unsigned length=0,checksum=0;

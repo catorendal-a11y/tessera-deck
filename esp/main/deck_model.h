@@ -141,6 +141,8 @@ bool deck_model_take_brightness_request(int *level, bool *save);
 /* Host link: every line from the host stamps it; the foot of the rail shows
  * NO PC when no host has spoken within the timeout. */
 void deck_model_note_host(void);
+void deck_model_switch_link(bool lan);
+bool deck_model_on_lan(void);
 bool deck_model_host_linked(int64_t timeout_ms);
 
 /* Cockpit screens (protocol 4): beside the keys the panel shows the AI agents, a sound mixer and the PC's

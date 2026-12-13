@@ -123,6 +123,8 @@ Open **Panel → Panel firmware and updates …** and press *Check for updates*.
 | Live widgets, mixer, PC status, AI agents | built in | through plugins | through plugins |
 | Source code | MIT | closed | closed |
 
+On an RJ45-equipped GUITION with a v3.x chip you can [pair over USB and run the panel over Ethernet](docs/ETHERNET.md). The PC runs the host as usual.
+
 You also need a USB-C cable, and a stand helps: print the [desk console](#a-desk-console-to-print) or use a small tablet stand.
 
 Tessera is glass, so you give up the feel of a real key. A key shows it is pressed as soon as your finger lands and runs its action when you lift it. Drawing the whole screen takes about 55 ms ([Verification](VERIFICATION.md#screen-speed)).
@@ -183,9 +185,9 @@ flowchart LR
         Tray["Tray app"] --> Host
         CLI["deckctl / hooks"] -->|loopback API| Host
         Sensors["Windows counters, Libre Hardware Monitor<br/>or hwmon on Linux"] --> Host
-        Host["tesserad: USB host<br/>actions, profiles, sensors"]
+        Host["tesserad: panel host<br/>actions, profiles, sensors"]
     end
-    Host <-->|"USB serial<br/>JSON + line protocol"| Panel["ESP32-P4 or S3 panel<br/>LVGL UI, touch"]
+    Host <-->|"USB serial or paired Ethernet (GUITION v3)<br/>JSON + line protocol"| Panel["ESP32-P4 or S3 panel<br/>LVGL UI, touch"]
 ```
 
 The host is the only owner of the USB port. It sends the page to the panel, receives key presses and runs the actions on the PC. The editor and the control API listen on `127.0.0.1` only.

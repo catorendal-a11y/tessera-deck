@@ -33,7 +33,7 @@ jobs:
           firmware=true
           if [ "${{ github.event_name }}" = pull_request ]; then
             files=$(git diff --name-only HEAD^1 HEAD)
-            grep -qE '^(esp/|tests/native/|tests/cache_bench\.py$|tools/(package_firmware|v3_sdkconfig)\.py$|vendor/|VERSION$|\.github/workflows/)' <<< "$files" || firmware=false
+            grep -qE '^(esp/|tests/native/|tests/(cache_bench|lan_interop)\.py$|tools/(package_firmware|v3_sdkconfig)\.py$|vendor/|VERSION$|\.github/workflows/)' <<< "$files" || firmware=false
           fi
           echo "firmware=$firmware" >> "$GITHUB_OUTPUT"
 
@@ -139,6 +139,8 @@ jobs:
         run: >
           cppcheck --enable=warning,portability --inline-suppr --std=c++17 --error-exitcode=1 --quiet
           -I esp/main -I esp/main/ui esp/main/main.cpp esp/main/deck_model.c esp/main/deck_images.cpp esp/main/time_service.c esp/main/ui/ui.cpp
+          -I esp/main/api esp/main/lan/driver.c esp/main/lan/session.cpp esp/main/lan/ethernet.cpp
+          esp/main/api/api_crypto.c esp/main/api/api_noise.c
 
   firmware:
     name: Firmware build and native LVGL tests
@@ -170,8 +172,10 @@ jobs:
         shell: bash
         run: |
           . $IDF_PATH/export.sh
-          cmake -S tests/native -B build/native -DCMAKE_BUILD_TYPE=Release
+          cmake -S tests/native -B build/native -DCMAKE_BUILD_TYPE=Release -DTESSERA_LAN_TESTS=ON
           cmake --build build/native --parallel
+          python -m pip install --no-deps --target build/lan-libs noiseprotocol==0.3.1
+          PYTHONPATH=build/lan-libs python tests/lan_interop.py build/native/lan_peer
           build/native/test_ui build/native/out
           TESSERA_SCREEN=800x480 build/native/test_ui build/native/out-800x480  # the small layout, as ui_init picks it for 800 x 480 screens
       - name: Image cache benchmark
