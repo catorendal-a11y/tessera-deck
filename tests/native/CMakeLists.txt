@@ -27,7 +27,8 @@ if(NOT CJSON_LIMIT_LINE)
   message(FATAL_ERROR "esp/sdkconfig.defaults must set CONFIG_CJSON_NESTING_LIMIT")
 endif()
 string(REGEX REPLACE "^CONFIG_CJSON_NESTING_LIMIT=" "" CJSON_LIMIT "${CJSON_LIMIT_LINE}")
-target_compile_definitions(test_ui PRIVATE CJSON_NESTING_LIMIT=${CJSON_LIMIT})
+target_compile_definitions(test_ui PRIVATE CJSON_NESTING_LIMIT=${CJSON_LIMIT} TESSERA_MIC=1)
+target_sources(test_ui PRIVATE "${ROOT}/main/mic/test.cpp")
 
 # Draws screens for tools/render_screens.py; not part of the tests.
 get_target_property(UI_SOURCES test_ui SOURCES)

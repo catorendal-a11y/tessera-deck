@@ -139,6 +139,7 @@ jobs:
         run: >
           cppcheck --enable=warning,portability --inline-suppr --std=c++17 --error-exitcode=1 --quiet
           -I esp/main -I esp/main/ui esp/main/main.cpp esp/main/deck_model.c esp/main/deck_images.cpp esp/main/time_service.c esp/main/ui/ui.cpp
+          esp/main/mic/test.cpp esp/main/mic/capture.cpp
 
   firmware:
     name: Firmware build and native LVGL tests

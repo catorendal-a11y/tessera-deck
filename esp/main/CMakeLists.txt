@@ -5,8 +5,13 @@ else()
     set(board espressif__esp32_p4_function_ev_board)
 endif()
 
+if(CONFIG_TESSERA_BOARD_P4_GUITION AND NOT CONFIG_ESP32P4_SELECTS_REV_LESS_V3)
+    set(mic_sources mic/test.cpp mic/capture.cpp)
+endif()
+
 idf_component_register(
     SRCS
+        ${mic_sources}
         "main.cpp"
         "time_service.c"
         "deck_model.c"
@@ -40,6 +45,10 @@ idf_component_register(
         esp_driver_usb_serial_jtag
         esp_driver_uart
 )
+
+if(mic_sources)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE TESSERA_MIC=1)
+endif()
 
 # The USB console's "is a host connected?" goes through main.cpp, which does not believe a millisecond of "no".
 if(NOT CONFIG_ESP_CONSOLE_UART)
