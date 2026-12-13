@@ -273,16 +273,19 @@ static void test_feedback_after_page_change(){
 }
 static void test_host_disconnect_reconnect(){
     /* Without host pings the rail says NO PC, the cockpit screens say so, a key flashes red; pings bring it all back. */
-    keep_host(1000);assert(!visible("NO PC"));tick+=4000;lv_tick_inc(4000);updates();
+    keep_host(1000);assert(visible("USB")&&!visible("NO PC"));
+    deck_model_switch_link(true);deck_model_note_host();updates();assert(visible("LAN")&&!visible("USB"));
+    deck_model_switch_link(false);deck_model_note_host();updates();assert(visible("USB")&&!visible("LAN"));
+    tick+=4000;lv_tick_inc(4000);updates();
     assert(visible("NO PC")&&ui_debug_visible_text(status,sizeof(status))==0&&strstr(status,"\"pc\":false"));
-    ui_show_view(1);updates();assert(visible("PC not connected")&&visible("Start Tessera on the PC, or check the USB cable"));
+    ui_show_view(1);updates();assert(visible("PC not connected")&&visible("Start Tessera on the PC or check the connection"));
     ui_show_view(0);updates();
     /* The red flash says nothing runs, so nothing is kept for a PC that wakes up or answers later. */
     const int before=deck_model_last_event_id();tap(key_x(1),key_y(1));assert(deck_model_last_event_id()==before);
     auto* tile=lv_obj_get_parent(find(lv_screen_active(),"Close tab"));
     assert(lv_color_eq(lv_obj_get_style_bg_color(tile,LV_PART_MAIN),lv_color_hex(ui_palette::AlertBg))&&!lv_anim_get(tile,nullptr));
     ui_show_view(1);deck_model_note_host();updates();
-    assert(!visible("NO PC")&&!visible("Start Tessera on the PC, or check the USB cable")&&!visible("PC not connected"));
+    assert(!visible("NO PC")&&!visible("Start Tessera on the PC or check the connection")&&!visible("PC not connected"));
     assert(ui_debug_visible_text(status,sizeof(status))==0&&strstr(status,"\"pc\":true"));
     ui_show_view(0);updates();
 }

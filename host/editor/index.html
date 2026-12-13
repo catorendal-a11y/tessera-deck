@@ -20,7 +20,7 @@
 <div class="menu-group" role="group" data-group="mg-pages"><button id="new-page-menu" role="menuitem">New page<small>An empty page in this profile</small></button><button id="gallery-open" role="menuitem">Page from a template …<small>Media, meetings, coding and more</small></button><button id="duplicate-page" role="menuitem">Duplicate this page</button><button id="page-options" role="menuitem">Page settings …<small>Name</small></button><button id="delete-page" role="menuitem" class="danger">Delete this page<small>Undo brings it back</small></button></div></div></div>
 <div class="more"><button id="panel-menu-toggle" class="menu-button" aria-haspopup="menu" aria-expanded="false" aria-controls="panel-menu" title="The panel's display, firmware, rail and key colors">Panel<span class="menu-chevron" aria-hidden="true">▾</span></button>
 <div id="panel-menu" class="context-menu more-menu" role="menu" aria-label="Panel" hidden>
-<div class="menu-group" role="group" data-group="mg-panel"><button id="display-open" role="menuitem">Display …<small>Brightness, dimming, quiet hours and the idle clock</small></button><button id="firmware-open" role="menuitem">Panel firmware and updates …<small>Install or update the panel</small></button><button id="rail-open" role="menuitem">Rail …<small>The screens and shortcuts on the left edge</small></button><button id="theme-open" role="menuitem">Key colors …<small>Default background, text and outline</small></button></div></div></div>
+<div class="menu-group" role="group" data-group="mg-panel"><button id="display-open" role="menuitem">Display …<small>Brightness, dimming, quiet hours and the idle clock</small></button><button id="ethernet-open" role="menuitem">Ethernet …<small>Pair over USB and connect on your LAN</small></button><button id="firmware-open" role="menuitem">Panel firmware and updates …<small>Install or update the panel</small></button><button id="rail-open" role="menuitem">Rail …<small>The screens and shortcuts on the left edge</small></button><button id="theme-open" role="menuitem">Key colors …<small>Default background, text and outline</small></button></div></div></div>
 <div class="more"><button id="more-toggle" class="menu-button" aria-haspopup="menu" aria-expanded="false" aria-controls="more-menu" title="Connections, backups and help">More<span class="menu-chevron" aria-hidden="true">▾</span></button>
 <div id="more-menu" class="context-menu more-menu" role="menu" aria-label="More" hidden>
 <div class="menu-group" role="group" data-group="mg-start"><button id="welcome-open" role="menuitem">Getting started<small>The checklist that gets your panel working</small></button></div>
@@ -47,6 +47,21 @@
 <div id="toast" role="status" hidden></div>
 <div id="status-bar" class="status-bar" role="alert" hidden><span class="status-bar-message"><span id="status-bar-text"></span><small id="status-bar-detail" hidden></small></span><button id="status-bar-action" class="outline"></button><button id="status-bar-second" class="quiet" hidden></button></div>
 <dialog id="ask-dialog" aria-labelledby="ask-title" aria-describedby="ask-message"><form method="dialog"><div class="section-label">TESSERA</div><h2 id="ask-title"></h2><p id="ask-message" class="ask-message"></p><input id="ask-input" aria-labelledby="ask-message" hidden><div class="dialog-buttons"><button type="button" id="ask-cancel" class="outline">Cancel</button><button id="ask-ok" value="ok" class="primary">OK</button></div></form></dialog>
+<dialog id="ethernet-dialog" aria-labelledby="eth-title">
+  <div class="program-header"><div><div class="section-label">PANEL CONNECTION</div><h2 id="eth-title">Ethernet</h2></div>
+    <button id="eth-close" class="outline" aria-label="Close Ethernet settings">Close</button></div>
+  <div class="eth-summary"><strong id="eth-link"></strong><span id="eth-address"></span><small id="eth-state"></small></div>
+  <p class="hint">USB takes priority. Pair once using the USB data cable, then use a USB charger and the Ethernet cable.</p>
+  <div class="eth-actions"><button class="primary" data-eth="pair">Pair over USB</button>
+    <button class="outline" data-eth="on">Enable</button><button class="outline" data-eth="off">Disable</button>
+    <button class="outline danger" data-eth="forget">Forget device</button></div>
+  <label for="eth-manual">Panel IPv4 address</label>
+  <div class="eth-actions"><input id="eth-manual" maxlength="15" placeholder="Automatic discovery" spellcheck="false">
+    <button class="outline" data-eth="address">Save address</button>
+    <button class="outline" data-eth="reconnect">Reconnect</button></div>
+  <p class="hint">Leave blank for discovery. An override changes where Windows connects. The router still assigns the panel address.</p>
+  <p id="eth-result" role="status" aria-live="polite"></p>
+</dialog>
 <dialog id="import-dialog" class="import-dialog" aria-labelledby="import-title"><form method="dialog"><div class="section-label">IMPORT</div><h2 id="import-title">Import profiles</h2><p id="import-source" class="hint"></p><div id="import-contents" class="import-contents"></div><div id="import-findings"></div>
 <fieldset class="import-mode"><legend>How to import</legend><label class="check-option"><input type="radio" name="import-mode" value="add" checked><span><strong>Add as new profiles</strong><small>Your profiles stay. A name that is in use gets “copy”. Rules, rail and settings in the file are not used.</small></span></label><label class="check-option"><input type="radio" name="import-mode" value="replace"><span><strong>Replace the configuration</strong><small>Profiles, rules, rail and settings all come from the file.</small></span></label></fieldset>
 <p class="hint">You can undo the import.</p><div class="dialog-buttons"><button type="button" id="import-cancel" class="outline">Cancel</button><button id="import-ok" value="ok" class="primary">Import</button></div></form></dialog>

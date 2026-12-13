@@ -20,6 +20,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from ambient import Weather
+import panel_ethernet
 import calendar_feed
 from config_store import migrate
 from plugins import EventLog, PluginManager
@@ -109,6 +110,19 @@ def rotate_log():
 
 PANEL_JOBS = ('press', 'api-press', 'feedback', 'push', 'force-push', 'brightness', 'dim', 'wake', 'panel-woke',
               'screen-deck')
+LINK_INPUT = ('press', 'api-press', 'single-due', 'fader', 'mute', 'rail', 'panel-woke', 'panel-unlocked',
+              'panel-brightness', 'screen-deck', 'image-missing', 'agent')
+
+
+class LinkInput(tuple):
+    """A worker may already have taken this input off the queue when the link changes."""
+
+    def __new__(cls, job, panel):
+        item = super().__new__(cls, job)
+        item.panel = panel
+        return item
+
+
 CLOCK_INTERVAL = 600  # seconds between PC clock updates for panels without Wi-Fi
 # Silent handshakes before the reconnect loop leaves a device alone until it is plugged in again. A panel that is still
 # booting can miss one or two; every open restarts a UART board on Linux, and holds the port from other programs.
@@ -215,6 +229,7 @@ class Daemon(DisplayMixin, BackgroundMixin, PressMixin):
         self.dropped_jobs = 0
         self.beta_steps_logged = set()  # (step type, key) of each Home Assistant step skipped so far
         self.device_info = {}
+        self.last_panel_event = 0
         self.weather = Weather()
         self.ambient_active = False
         self.ambient_sent = ''
@@ -304,6 +319,8 @@ class Daemon(DisplayMixin, BackgroundMixin, PressMixin):
         widgets = {str(item['id']): {key: item[key] for key in ('label', 'sub', 'progress') if key in item}
                    for item in buttons if 'span' in item and 'sub' in item}
         state = {'pid': os.getpid(), 'updated': now, 'connected': bool(connected),
+                 'transport': ('ethernet' if getattr(self.panel, 'transport', None) == 'ethernet' else 'usb') if connected else None,
+                 'ethernet': self.device_info.get('ethernet') if connected else None,
                  'port': self.port, 'profile': profile, 'page': page, 'gauges': gauges, 'widgets': widgets,
                  'dimmed': self.dimmed,
                  # whole: one line per port, and the editor's advice looks at every one of them
@@ -709,7 +726,7 @@ class Daemon(DisplayMixin, BackgroundMixin, PressMixin):
         if now - self.clock_sent_at >= CLOCK_INTERVAL or hours != self.clock_hours_sent:  # a new format shows at once
             panel.send_line(f'AD_TIME {time.strftime("%Y-%m-%dT%H:%M:%S")} {hours}')
             self.clock_sent_at, self.clock_hours_sent = now, hours
-        if now - self.boot_asked_at >= BOOT_CHECK_INTERVAL:  # the reader loop compares the answer's bootId
+        if now - self.boot_asked_at >= (3 if self.device_info.get('ethernet') else BOOT_CHECK_INTERVAL):  # the reader loop compares the answer's bootId
             panel.send_line('{"cmd":"get_info"}')
             self.boot_asked_at = now
 
@@ -731,7 +748,7 @@ class Daemon(DisplayMixin, BackgroundMixin, PressMixin):
                 self.dropped_jobs += len(jobs)
                 raise Busy('The host is busy: the action queue is full')
             for job in jobs:
-                self.jobs.put_nowait(job)
+                self.jobs.put_nowait(LinkInput(job, self.panel) if job[0] in LINK_INPUT else job)
 
     def schedule_job(self, job, delay):
         timer = threading.Timer(delay, self.enqueue_later, args=(job,))
@@ -766,7 +783,7 @@ class Daemon(DisplayMixin, BackgroundMixin, PressMixin):
                 except queue.Empty:
                     break
                 self.jobs.task_done()
-                if job[0] in ('press', 'api-press'):
+                if job[0] in LINK_INPUT:
                     dropped += 1
                 else:
                     kept.append(job)
@@ -779,6 +796,10 @@ class Daemon(DisplayMixin, BackgroundMixin, PressMixin):
         try:
             while not self.stop.is_set() and panel is self.panel:
                 for line in panel.read_lines():
+                    if self.panel is not panel:
+                        return
+                    if line == 'AD_PONG':
+                        continue
                     if line.startswith('AD_CFG_END '):
                         panel.cfg_reply = line
                         panel.cfg_done.set()
@@ -794,48 +815,66 @@ class Daemon(DisplayMixin, BackgroundMixin, PressMixin):
                             continue
                         if not isinstance(message, dict):
                             continue
-                        if message.get('type') == 'deck_event':
-                            if type(message.get('button')) is int:
-                                self.enqueue(('press', message['button'], message.get('label'),
-                                              message.get('hold') is True, time.monotonic()))
-                        elif message.get('type') == 'wake':
-                            self.enqueue(('panel-woke',))
-                        elif message.get('type') == 'unlocked':
-                            self.enqueue(('panel-unlocked',))
-                        elif message.get('type') == 'brightness' and type(message.get('level')) is int and 1 <= message['level'] <= 100:
-                            self.enqueue(('panel-brightness', message['level']))
-                        elif message.get('type') == 'screen' and message.get('by') == 'touch':
-                            self.enqueue(('screen-deck',))
-                        elif message.get('type') == 'fader' and isinstance(message.get('id'), str) and type(message.get('level')) is int:
-                            self.enqueue(('fader', message['id'][:80], max(0, min(100, message['level']))))
-                        elif message.get('type') == 'image' and isinstance(message.get('id'), str) and message['id'].startswith('im:'):
-                            self.enqueue(('image-missing', message['id'][:80]))
-                        elif message.get('type') == 'view':
-                            view = message.get('v')
-                            self.panel_view = view if type(view) is int else None
-                            if view != 0:  # a tap on Keys was never counted, so the clock still comes over the keys
-                                self.last_activity = time.monotonic()
-                            if view == 2:
-                                self.mixer_at = 0.0  # the mixer screen opened: read the sound devices now
-                        elif message.get('type') == 'rail' and type(message.get('i')) is int:
-                            self.enqueue(('rail', message['i']))
-                        elif message.get('type') == 'mute' and isinstance(message.get('id'), str):
-                            self.enqueue(('mute', message['id'][:80]))
-                        elif message.get('type') == 'agent' and message.get('do') in cockpit.AGENT_ACTIONS and cockpit.agent_exe(message.get('id')):
-                            self.agent_touch(message['id'], message['do'])
-                        elif message.get('type') == 'info' and message.get('bootId') != self.device_info.get('bootId'):
-                            # It restarted on the same link: connect again, which logs the restart and sets it up anew.
-                            # Not when the line is left over from the old link and compared with the new one.
-                            self.fail_link(panel)
+                        with self.link_lock:
+                            if self.panel is not panel or self.connection_failed.is_set():
+                                return
+                            self.receive_event(panel, message)
                     elif self.args.verbose and line:
                         self.log('Panel: ' + line[:200])
         except Exception as exc:
-            self.fail_link(panel)  # first: publishing waits for the state lock, the reconnect must not
+            if not self.fail_link(panel):
+                return  # the previous reader cannot publish an offline state for a new session
+            # first: publishing waits for the state lock, the reconnect must not
             if not self.stop.is_set():
-                self.log(f'USB disconnected: {exc if isinstance(exc, OSError) else repr(exc)}')
+                self.log(f'Panel disconnected: {exc if isinstance(exc, OSError) else repr(exc)}')
                 self.publish_runtime(False, exc, force=True)
         finally:
             self.fail_link(panel)
+
+    def receive_event(self, panel, message):
+        # The reader holds link_lock through dispatch so old events cannot straddle take_link().
+        if message.get('type') == 'deck_event':
+            if type(message.get('button')) is int:
+                event = message.get('id')
+                if type(event) is int and self.device_info.get('bootId') is not None:
+                    if event <= self.last_panel_event:
+                        return
+                    self.last_panel_event = event
+                self.enqueue(('press', message['button'], message.get('label'),
+                              message.get('hold') is True, time.monotonic()))
+        elif message.get('type') == 'wake':
+            self.enqueue(('panel-woke',))
+        elif message.get('type') == 'unlocked':
+            self.enqueue(('panel-unlocked',))
+        elif message.get('type') == 'brightness' and type(message.get('level')) is int and 1 <= message['level'] <= 100:
+            self.enqueue(('panel-brightness', message['level']))
+        elif message.get('type') == 'screen' and message.get('by') == 'touch':
+            self.enqueue(('screen-deck',))
+        elif message.get('type') == 'fader' and isinstance(message.get('id'), str) and type(message.get('level')) is int:
+            self.enqueue(('fader', message['id'][:80], max(0, min(100, message['level']))))
+        elif message.get('type') == 'image' and isinstance(message.get('id'), str) and message['id'].startswith('im:'):
+            self.enqueue(('image-missing', message['id'][:80]))
+        elif message.get('type') == 'view':
+            view = message.get('v')
+            self.panel_view = view if type(view) is int else None
+            if view != 0:  # a tap on Keys was never counted, so the clock still comes over the keys
+                self.last_activity = time.monotonic()
+            if view == 2:
+                self.mixer_at = 0.0  # the mixer screen opened: read the sound devices now
+        elif message.get('type') == 'rail' and type(message.get('i')) is int:
+            self.enqueue(('rail', message['i']))
+        elif message.get('type') == 'mute' and isinstance(message.get('id'), str):
+            self.enqueue(('mute', message['id'][:80]))
+        elif message.get('type') == 'agent' and message.get('do') in cockpit.AGENT_ACTIONS and cockpit.agent_exe(message.get('id')):
+            self.agent_touch(message['id'], message['do'])
+        elif message.get('type') == 'info':
+            if message.get('bootId') != self.device_info.get('bootId'):
+                self.connection_failed.set()  # a restart on the same port needs a fresh layout
+            elif isinstance(message.get('ethernet'), dict):
+                eth = message['ethernet']
+                if panel.transport == 'usb' and eth != self.device_info.get('ethernet'):
+                    panel_ethernet.remember_usb_address(self.device_state_path.parent, eth)
+                self.device_info['ethernet'] = eth
 
     def handle_job(self, job):
         kind = job[0]
@@ -965,7 +1004,9 @@ class Daemon(DisplayMixin, BackgroundMixin, PressMixin):
             try:
                 with self.state_lock:
                     offline = self.connection_failed.is_set() or self.panel is None
-                    if offline and job[0] in PANEL_JOBS:
+                    if isinstance(job, LinkInput) and (offline or job.panel is not self.panel):
+                        self.dropped_jobs += 1
+                    elif offline and job[0] in PANEL_JOBS:
                         self.dropped_jobs += 1
                         self.log(f'The panel is not connected; dropped {job[0]}')
                     else:
@@ -1050,9 +1091,14 @@ class Daemon(DisplayMixin, BackgroundMixin, PressMixin):
             self.panel, self.port = panel, port
             previous_boot = self.device_info.get('bootId')
             self.device_info = getattr(panel, 'info', {}) or {}
+            if previous_boot is None or self.device_info.get('bootId') != previous_boot:
+                self.last_panel_event = 0
             self.note_panel_restart(previous_boot)
             self.cockpit_sent = {}
-            remember_port(port, self.device_state_path)
+            if getattr(panel, 'transport', None) != 'ethernet':
+                remember_port(port, self.device_state_path)
+                panel_ethernet.remember_usb_address(self.device_state_path.parent, self.device_info.get('ethernet'))
+            self.pending_single.clear()
             self.drop_queued_presses()
             self.connection_failed.clear()
 
@@ -1069,7 +1115,22 @@ class Daemon(DisplayMixin, BackgroundMixin, PressMixin):
         self.passed_over = {port: entry for port, entry in self.passed_over.items()
                             if port in installed and installed[port] == entry[0]}
 
+    def usb_returned(self):
+        if getattr(self.panel, 'transport', None) != 'ethernet':
+            return False
+        with contextlib.suppress(ImportError, OSError):
+            ports = _installed_ports()
+            pinned = pinned_port(self.device_state_path.parent)
+            return pinned in ports if pinned else any(
+                is_remembered_panel(p, self.device_state_path, ports) for p in ports)
+        return False
+
     def port_tick(self):
+        if self.usb_returned():
+            self.fail_link(self.panel)
+        self._refresh_usb_ports()
+
+    def _refresh_usb_ports(self):
         """Each second while no panel is connected: the wait between attempts grows to 10 s, and a replug inside it
         must still count. Listing the ports opens none of them. A replug quicker than a second can be missed: pyserial
         gives no id per connection, and a reset (also a flasher's) keeps the port in the list."""
@@ -1107,6 +1168,9 @@ class Daemon(DisplayMixin, BackgroundMixin, PressMixin):
                     self.passed_over[device] = [installed[device], str(exc), silent if exc.kind == 'silent' else SILENT_TRIES]
             except OSError as exc:
                 failures.append(port_trouble(port, exc))
+        paired = panel_ethernet.open_paired(self.device_state_path.parent, self.log)
+        if paired is not None:
+            return paired
         if pinned:  # the likeliest cause is a panel that now has another port name, which a pinned host does not follow
             failures.append(f'Tessera is set to use only {pinned}')
         raise OSError('; '.join(failures) or 'No USB port found')
@@ -1157,12 +1221,12 @@ class Daemon(DisplayMixin, BackgroundMixin, PressMixin):
                                 self.panel.send_line('AD_SCREEN deck')  # a restarted host may find the ambient clock showing
                         self.publish_runtime(True, force=True)
                         missed = self.reconnect.recovered()
-                        self.log(f'USB ready on {self.port}' + (f' after {missed} failed attempts' if missed > 1 else ''))
+                        self.log(f'Panel ready on {self.port}' + (f' after {missed} failed attempts' if missed > 1 else ''))
                     except Exception as exc:  # whatever went wrong, try again: an error here used to end the host
                         reason = str(exc) if isinstance(exc, (OSError, ValueError)) else f'{type(exc).__name__}: {exc}'
                         wait, show = self.reconnect.failed(reason)
                         if show:
-                            self.log(f'USB: {reason}; retrying in {wait} seconds')
+                            self.log(f'Panel: {reason}; retrying in {wait} seconds')
                         self.connection_failed.set()
                         retry_at, connect_error = time.monotonic() + wait, exc
                         try:  # after the retry is set: what failed above can fail again here, and must not end the loop

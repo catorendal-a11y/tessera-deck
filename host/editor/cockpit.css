@@ -449,3 +449,15 @@ html body #deck-grid .deck-key.key-outlined{border:3px solid var(--key-border) !
 
 html body .context-menu [role=menuitem][hidden]{display:none}
 .auto-days{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;flex:1 1 100%}.auto-days label{display:flex;align-items:center;gap:4px}.auto-when .auto-days input{flex:none;height:auto}
+
+#ethernet-dialog {width:min(590px,94vw);padding:26px}
+#ethernet-dialog .eth-summary {display:grid;grid-template-columns:1fr auto;align-items:center;gap:8px;
+  margin:16px 0 10px;padding:16px;background:var(--card2);border:1px solid var(--line2);border-radius:14px}
+#ethernet-dialog .eth-summary strong {color:var(--accent)}
+#ethernet-dialog #eth-address {font-variant-numeric:tabular-nums}
+#ethernet-dialog #eth-state {grid-column:1/-1;color:var(--soft)}
+#ethernet-dialog .eth-actions {display:flex;gap:8px;align-items:center;margin:10px 0 16px;flex-wrap:wrap}
+#ethernet-dialog .eth-actions input {flex:1;min-width:170px;width:auto}
+#ethernet-dialog button {min-height:36px;padding:6px 12px}
+#ethernet-dialog button:disabled {opacity:.45;cursor:default}
+#ethernet-dialog #eth-result {margin:14px 0 0;min-height:22px;font-size:14px;line-height:1.5}

@@ -14,7 +14,7 @@ from pathlib import Path
 # The revision choice, what follows from it, and the options boards/tessera-p4-v3.defaults sets.
 DROP = re.compile(r'^(# )?CONFIG_(ESP32P4_SELECTS_REV_LESS_V3|ESP32P4_REV_M(IN|AX)|ESP_REV_M(IN|AX)_FULL'
                   r'|ESP_DEFAULT_CPU_FREQ_MHZ|BOOTLOADER_CPU_CLK_FREQ_MHZ|BOOTLOADER_LOG_LEVEL|LOG_BOOTLOADER_LEVEL'
-                  r'|TESSERA_BOARD_ID)')
+                  r'|MBEDTLS_CHACHA20_C|MBEDTLS_CHACHAPOLY_C|TESSERA_BOARD_ID)')
 
 
 def v3_sdkconfig(text):

@@ -50,6 +50,7 @@ def editor_build_id():
     digest = hashlib.sha256()
     files = [Path(__file__), ROOT / 'host/deck_control.py', ROOT / 'host/deck_assets.py',
              ROOT / 'host/tesserad.py', ROOT / 'host/config_check.py', ROOT / 'host/panel_serial.py',
+             ROOT / 'host/panel_ethernet.py',
              ROOT / 'host/input_common.py', ROOT / 'host/desktop.py', ROOT / 'host/default_profile.py', ROOT / 'host/action_packs.json',
              *sorted((ROOT / 'host/platform_windows').glob('*.py')), *sorted((ROOT / 'host/platform_linux').glob('*.py')),
              WEB / 'index.html', WEB / 'style.css', WEB / 'streamdeck.css', WEB / 'cockpit.css', WEB / 'core.js', WEB / 'app.js', WEB / 'dialogs.js']
@@ -362,7 +363,8 @@ class Editor:
         version_file = ROOT / 'VERSION'
         return {'packages': firmware_update.find_packages(self.firmware_folders(), SUPPORTED_PROTOCOLS),
                 'device': {'firmware': status.get('firmware'), 'protocol': status.get('protocol'), 'board': status.get('board'),
-                           'connected': bool(status.get('connected'))},
+                           'connected': bool(status.get('connected')),
+                           **({'transport': status['transport']} if status.get('transport') else {})},
                 'host': version_file.read_text(encoding='utf-8').strip() if version_file.is_file() else None,
                 'names': firmware_update.BOARD_NAMES, 'job': dict(self.firmware_job)}
 
@@ -390,6 +392,8 @@ class Editor:
         path, mode, force = data.get('package'), data.get('mode', 'app'), data.get('force', False)
         if not isinstance(path, str) or mode not in ('app', 'full') or type(force) is not bool:
             raise ValueError('Choose a firmware package and an install mode')
+        if (self.status().get('device') or {}).get('transport') == 'ethernet':
+            raise ValueError('Connect the panel by USB before installing firmware.')
         package = firmware_update.load_package(Path(path), SUPPORTED_PROTOCOLS)
         if not self.firmware_lock.acquire(blocking=False):
             raise ValueError('A firmware install or a Tessera update is already running. Try again when it is done.')
@@ -461,12 +465,45 @@ class Editor:
             for link in sorted(Path('/dev').glob('*')) + sorted(Path('/dev/serial/by-id').glob('*')):
                 device = next((item for item in ports if link.is_symlink() and item['port'] == os.path.realpath(link)), None)
                 if device:
-                    ports.append({'port': str(link), 'name': f'{link} · fixed name of {device["port"]}', 'panel': device['panel']})
+                    ports.append({'port': str(link), 'name': f'{link} Â· fixed name of {device["port"]}', 'panel': device['panel']})
         pinned = host_runtime.stored_pin(self.path.parent)
         # a udev link the user wrote is not in the list, yet the device behind it may be
         present = bool(pinned) and any(item.device == device_name(pinned) for item in listed)
         return {'pinned': pinned, 'present': present, 'variable': os.environ.get('TESSERA_PORT', '').strip() or None,
                 'example': host_runtime.PORT_EXAMPLE, 'ports': ports}
+
+    def ethernet(self, data):
+        import panel_ethernet
+        from panel_serial import PanelSerial
+        folder = self.path.parent
+        action = data.get('action')
+        if action == 'status':
+            return panel_ethernet.public(folder)
+        if action not in ('pair', 'on', 'off', 'forget', 'address', 'reconnect'):
+            raise ValueError('Choose an Ethernet action.')
+        if action == 'address':
+            panel_ethernet.address(data.get('manual'))  # refuse invalid input before interrupting the link
+        if not self.firmware_lock.acquire(blocking=False):
+            raise ValueError('Wait for the current panel operation to finish.')
+        running = False
+        try:
+            running = bool(self.controller.processes())
+            FIRMWARE_FLAG_PATH.write_text(json.dumps({'pid': os.getpid()}), encoding='utf-8')
+            if running:
+                self.controller.stop()
+            if action == 'address':
+                panel_ethernet.configure(folder, action, manual=data.get('manual'))
+            elif action != 'reconnect':
+                with contextlib.closing(PanelSerial(self.firmware_port(), lambda message: None)) as panel:
+                    panel_ethernet.configure(folder, action, panel)
+            return panel_ethernet.public(folder)
+        finally:
+            try:
+                FIRMWARE_FLAG_PATH.unlink(missing_ok=True)
+                if running or action == 'reconnect':
+                    self.controller.start()
+            finally:
+                self.firmware_lock.release()
 
     def pin_usb_port(self, data):
         import host_runtime
@@ -772,6 +809,8 @@ class Editor:
                 return {'places': ambient.search_places(str(data.get('query', '')))}
             except OSError as exc:
                 raise ValueError('The city search could not be reached. Check your internet connection.') from exc
+        if command == 'ethernet':
+            return self.ethernet(data)
         if command == 'usb-ports':
             return self.usb_ports()
         if command == 'usb-port-pin':

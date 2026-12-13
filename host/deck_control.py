@@ -201,7 +201,7 @@ class Controller:
             if runtime.get('pid') != processes[0].pid or time.time() - float(runtime.get('updated', 0)) > 5:
                 return result
             result['device'].update({key: runtime.get(key) for key in
-                                     ('connected', 'port', 'profile', 'page', 'buttons', 'error',
+                                     ('connected', 'port', 'transport', 'ethernet', 'profile', 'page', 'buttons', 'error',
                                       'foreground', 'auto_profile', 'last_action', 'firmware', 'protocol', 'board', 'reset', 'layout_bytes', 'sensor_hint',
                                       'stats_max')})
             result['agents'] = runtime.get('agents', {})

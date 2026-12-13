@@ -19,6 +19,10 @@
 #include "deck_images.h"
 #include "protocol_version.h"
 #include "sdkconfig.h"
+#include <cstdarg>
+#ifdef TESSERA_ETHERNET
+#include "lan/ethernet.h"
+#endif
 #ifdef CONFIG_ESP_CONSOLE_UART
 #include "driver/uart.h"
 #include "driver/uart_vfs.h"
@@ -109,6 +113,9 @@ static int host_link_read(uint8_t *buffer, size_t size)
     uart_get_buffered_data_len(HOST_UART, &ready);
     return uart_read_bytes(HOST_UART, buffer, static_cast<uint32_t>(ready ? std::min(ready, size) : 1), pdMS_TO_TICKS(20));
 #else
+#ifdef TESSERA_ETHERNET
+    if (lan::polling()) return usb_serial_jtag_read_bytes(buffer, size, 0);
+#endif
     return usb_serial_jtag_read_bytes(buffer, size, pdMS_TO_TICKS(20));
 #endif
 }
@@ -462,11 +469,37 @@ static bool parse_percent(const char *text, long low, long high, int *out)
     *out = static_cast<int>(value);
     return true;
 }
-/* USB console: line protocol with the Windows host. The panel has no network
- * stack; the host link (USB, or UART on the Sunton board) is the only transport. */
+// The console is the sole owner of the command parser and touch-event cursor.
+// Only protocol replies follow the active link. Logs and OTA stay on USB.
+#ifdef TESSERA_ETHERNET
+static bool over_lan = false;
+#endif
+static void host_write(const char *format, ...) __attribute__((format(printf,1,2)));
+static void host_write(const char *format, ...)
+{
+    va_list args;
+    va_start(args, format);
+#ifdef TESSERA_ETHERNET
+    if (over_lan) {
+        static char reply[1538];
+        const int n = vsnprintf(reply, sizeof(reply), format, args);
+        if (n > 0 && n < (int)sizeof(reply) && reply[n-1] == '\n')
+            lan::reply(reply, n-1);
+    } else
+#endif
+    {
+        vprintf(format, args);
+        fflush(stdout);
+    }
+    va_end(args);
+}
+
 static void usb_console_task(void *)
 {
     static uint8_t received[2048];
+#ifdef TESSERA_ETHERNET
+    lan::init();
+#endif
     int rx_size = 0, rx_at = 0;
     char line[1100];
     size_t used = 0;
@@ -496,8 +529,7 @@ static void usb_console_task(void *)
              * now, so it is not dimmed, or the next tap would only "wake" it. */
             deck_model_set_dimmed(false);
             bsp_display_brightness_set(s_brightness);
-            printf("{\"type\":\"wake\"}\n");
-            fflush(stdout);
+            host_write("{\"type\":\"wake\"}\n");
         }
         layout_flush_if_due();
         brightness_flush_if_due();
@@ -509,23 +541,19 @@ static void usb_console_task(void *)
             if (!deck_model_dimmed()) bsp_display_brightness_set(s_brightness);
             if (save_level) {
                 brightness_save_soon(s_brightness);
-                printf("{\"type\":\"brightness\",\"level\":%d}\n", s_brightness);
-                fflush(stdout);
+                host_write("{\"type\":\"brightness\",\"level\":%d}\n", s_brightness);
             }
         }
         if (deck_model_take_touch_return()) {
-            printf("{\"type\":\"screen\",\"name\":\"deck\",\"by\":\"touch\"}\n");
-            fflush(stdout);
+            host_write("{\"type\":\"screen\",\"name\":\"deck\",\"by\":\"touch\"}\n");
         }
         /* Touches on the agents and mixer screens: the UI wrote each one as a finished JSON line. */
         char touched[128];
         while (deck_model_take_line(touched, sizeof(touched))) {
-            printf("%s\n", touched);
-            fflush(stdout);
+            host_write("%s\n", touched);
         }
         /* Stream Deck behaviour: every physical key press is pushed to the
-         * connected host immediately as a JSON line on this console, so no
-         * network path is needed for the deck to act. */
+         * active host immediately as a JSON line. */
         int last_event = deck_model_last_event_id();
         if (last_event > deck_events_emitted) {
             deck_event_t events[8];
@@ -538,13 +566,31 @@ static void usb_console_task(void *)
                 cJSON_AddStringToObject(event, "label", events[i].label);
                 if (events[i].hold) cJSON_AddTrueToObject(event, "hold");
                 char *text = cJSON_PrintUnformatted(event);
-                if (text) { printf("%s\n", text); cJSON_free(text); }
+                if (text) { host_write("%s\n", text); cJSON_free(text); }
                 cJSON_Delete(event);
                 deck_events_emitted = events[i].id;
             }
-            fflush(stdout);
         }
             rx_size = host_link_read(received, sizeof(received));
+#ifdef TESSERA_ETHERNET
+            if (rx_size > 0) lan::usb_activity();
+            else if (lan::polling()) {
+                rx_size = lan::read_line(received, sizeof(received));
+                if (rx_size <= 0) vTaskDelay(pdMS_TO_TICKS(3));
+            }
+            if (over_lan != lan::active()) {
+                over_lan = lan::active();
+                deck_model_switch_link(over_lan);
+                // No partial USB command, upload, old gesture or old reply can cross sessions.
+                cfg_active = cfg_too_big = overflow = false;
+                used = cfg_len = 0;
+                deck_image_abort();
+                if (s_ota.active) ota_abort();
+                deck_events_emitted = deck_model_last_event_id();
+                while (deck_model_take_line(touched, sizeof(touched))) {}
+                wake_seen = deck_model_wake_sequence();
+            }
+#endif
             rx_at = 0;
             if (rx_size <= 0) continue;
         }
@@ -557,6 +603,17 @@ static void usb_console_task(void *)
         }
         line[used] = '\0';
         if (!overflow && used) deck_model_note_host();
+#ifdef TESSERA_ETHERNET
+        if (!overflow && !over_lan && !strncmp(line, "AD_ETH ", 7)) {
+            const bool ok = lan::configure(line + 7);
+            memset(line, 0, sizeof(line));
+            memset(received, 0, rx_at);
+            used = 0;
+            host_write("AD_ETH %s\n", ok ? "OK" : "INVALID");
+            continue;
+        }
+        if (!overflow && over_lan && !strcmp(line, "AD_PING")) host_write("AD_PONG\n");
+#endif
         std::string image_reply;
         if (!overflow && strncmp(line, "AD_OTA_", 7) == 0) {
             ota_command(line);
@@ -564,7 +621,7 @@ static void usb_console_task(void *)
             continue;
         }
         if (!overflow && deck_image_command(line, image_reply)) {
-            if (!image_reply.empty()) {printf("%s\n", image_reply.c_str());fflush(stdout);}
+            if (!image_reply.empty()) {host_write("%s\n", image_reply.c_str());}
             used=0;overflow=false;
             continue;
         }
@@ -590,9 +647,12 @@ static void usb_console_task(void *)
                 cJSON_AddNumberToObject(reply,"usbGaps",s_usb_gaps.load());
 #endif
                 cJSON_AddNumberToObject(reply,"drawMaxMs",s_draw_max_us.exchange(0)/1000.0);
+#ifdef TESSERA_ETHERNET
+                lan::describe(reply);
+#endif
                 app_confirm();  /* the host can talk to this firmware: keep it */
                 char *text=cJSON_PrintUnformatted(reply);
-                if(text){printf("%s\n",text);cJSON_free(text);}cJSON_Delete(reply);fflush(stdout);
+                if(text){host_write("%s\n",text);cJSON_free(text);}cJSON_Delete(reply);
             }
             cJSON_Delete(request);
             memset(line, 0, sizeof(line));
@@ -602,28 +662,23 @@ static void usb_console_task(void *)
         }
         /* Cockpit screens (protocol 4): one JSON line each for the agents, the mixer and the PC's readings. */
         if (!overflow && strncmp(line, "AD_AGENTS ", 10) == 0) {
-            printf("AD_AGENTS %s\n", deck_model_agents_from_json(line + 10) ? "OK" : "INVALID");
-            fflush(stdout);
+            host_write("AD_AGENTS %s\n", deck_model_agents_from_json(line + 10) ? "OK" : "INVALID");
         }
         if (!overflow && strncmp(line, "AD_RAIL ", 8) == 0) {
-            printf("AD_RAIL %s\n", deck_model_rail_from_json(line + 8) ? "OK" : "INVALID");
-            fflush(stdout);
+            host_write("AD_RAIL %s\n", deck_model_rail_from_json(line + 8) ? "OK" : "INVALID");
         }
         if (!overflow && strncmp(line, "AD_VIEW ", 8) == 0) {
             static const char *const names[] = {"keys", "agents", "mixer", "status"};
             int view = -1;
             for (int i = 0; i < 4; ++i) if (!strcmp(line + 8, names[i])) view = i;
             if (view >= 0) deck_model_request_view(view);
-            printf("AD_VIEW %s\n", view >= 0 ? "OK" : "INVALID");
-            fflush(stdout);
+            host_write("AD_VIEW %s\n", view >= 0 ? "OK" : "INVALID");
         }
         if (!overflow && strncmp(line, "AD_MIXER ", 9) == 0) {
-            printf("AD_MIXER %s\n", deck_model_faders_from_json(line + 9) ? "OK" : "INVALID");
-            fflush(stdout);
+            host_write("AD_MIXER %s\n", deck_model_faders_from_json(line + 9) ? "OK" : "INVALID");
         }
         if (!overflow && strncmp(line, "AD_STATS ", 9) == 0) {
-            printf("AD_STATS %s\n", deck_model_stats_from_json(line + 9) ? "OK" : "INVALID");
-            fflush(stdout);
+            host_write("AD_STATS %s\n", deck_model_stats_from_json(line + 9) ? "OK" : "INVALID");
         }
         if (!overflow && strcmp(line, "FQ_UI_STATUS") == 0) {
             char *labels = static_cast<char *>(heap_caps_malloc(4096, MALLOC_CAP_SPIRAM));
@@ -637,9 +692,8 @@ static void usb_console_task(void *)
                 cJSON_AddNumberToObject(status, "screen", screen);
                 cJSON_AddStringToObject(status, "labels", screen >= 0 ? labels : "UI busy");
                 char *text = cJSON_PrintUnformatted(status);
-                if (text) { printf("FQ_UI_STATUS %s\n", text); cJSON_free(text); }
+                if (text) { host_write("FQ_UI_STATUS %s\n", text); cJSON_free(text); }
                 cJSON_Delete(status);
-                fflush(stdout);
             }
             heap_caps_free(labels);
         }
@@ -648,8 +702,7 @@ static void usb_console_task(void *)
             cfg_too_big = false;
             cfg_len = 0;
             if (cfg_buf) cfg_buf[0] = '\0';
-            printf("AD_CFG_BEGIN OK\n");
-            fflush(stdout);
+            host_write("AD_CFG_BEGIN OK\n");
         }
         if (!overflow && strncmp(line, "AD_CFG_DATA ", 12) == 0 && cfg_active) {
             size_t chunk = strlen(line + 12);
@@ -668,24 +721,23 @@ static void usb_console_task(void *)
                 int count = 0;
                 if (deck_model_buttons_from_json(cfg_buf, buttons, DECK_MAX_BUTTONS, &count) &&
                     deck_model_replace_buttons(buttons, count)) {
-                    ESP_LOGI(TAG, "deck reprogrammed over USB: %d buttons", count);
+                    ESP_LOGI(TAG, "deck reprogrammed on host link: %d buttons", count);
                     layout_remember(cfg_buf);
                     std::vector<std::string> icons;
                     for (int n = 0; n < count; ++n) icons.emplace_back(buttons[n].icon);
                     deck_image_keep(icons);  /* trims the image cache as the host trims its record of it */
-                    printf("AD_CFG_END OK %d\n", count);
+                    host_write("AD_CFG_END OK %d\n", count);
                 } else {
-                    printf("AD_CFG_END INVALID\n");
+                    host_write("AD_CFG_END INVALID\n");
                 }
             } else if (cfg_too_big) {
-                printf("AD_CFG_END TOO_BIG %u\n", static_cast<unsigned>(LAYOUT_MAX));
+                host_write("AD_CFG_END TOO_BIG %u\n", static_cast<unsigned>(LAYOUT_MAX));
             } else {
-                printf("AD_CFG_END INVALID\n");
+                host_write("AD_CFG_END INVALID\n");
             }
             cfg_active = false;
             cfg_too_big = false;
             cfg_len = 0;
-            fflush(stdout);
         }
         if (!overflow && strncmp(line,"AD_CONTEXT ",11)==0) {
             cJSON *context = cJSON_Parse(line + 11);
@@ -694,12 +746,11 @@ static void usb_console_task(void *)
             const cJSON *back = cJSON_GetObjectItemCaseSensitive(context, "canBack");
             if (cJSON_IsString(profile) && cJSON_IsString(page)) {
                 deck_model_set_context(profile->valuestring, page->valuestring, cJSON_IsTrue(back));
-                printf("AD_CONTEXT OK\n");
+                host_write("AD_CONTEXT OK\n");
             } else {
-                printf("AD_CONTEXT INVALID\n");
+                host_write("AD_CONTEXT INVALID\n");
             }
             cJSON_Delete(context);
-            fflush(stdout);
         }
         if (!overflow && strncmp(line, "AD_FEEDBACK ", 12) == 0) {
             /* Host confirms a key action: "AD_FEEDBACK ok|alert <id>" */
@@ -709,33 +760,28 @@ static void usb_console_task(void *)
                 deck_model_request_feedback(id, strcmp(kind, "alert") == 0
                                                    ? DECK_FEEDBACK_ALERT
                                                    : DECK_FEEDBACK_OK);
-                printf("AD_FEEDBACK OK\n");
+                host_write("AD_FEEDBACK OK\n");
             } else {
-                printf("AD_FEEDBACK INVALID\n");
+                host_write("AD_FEEDBACK INVALID\n");
             }
-            fflush(stdout);
         }
         if (!overflow && strncmp(line, "AD_PRESS ", 9) == 0) {
             /* Simulate a key press from the host (deck testing over USB). */
             int id = atoi(line + 9);
             uint32_t event = deck_model_record_press(id);
-            printf("AD_PRESS %s\n", event ? "OK" : "UNKNOWN");
-            fflush(stdout);
+            host_write("AD_PRESS %s\n", event ? "OK" : "UNKNOWN");
         }
         if (!overflow && (!strcmp(line,"AD_SCREEN deck") || !strcmp(line,"AD_SCREEN ambient"))) {
             deck_model_request_screen(line[10] == 'd' ? DECK_SCREEN_DECK : DECK_SCREEN_AMBIENT);
-            printf("{\"type\":\"screen\",\"queued\":true}\n");
-            fflush(stdout);
+            host_write("{\"type\":\"screen\",\"queued\":true}\n");
         }
         if (!overflow && strncmp(line, "AD_NOTIFY ", 10) == 0) {
             /* "AD_NOTIFY <level> <seconds> <text>": the UI shows it on its own timer. The text is never echoed. */
-            printf("AD_NOTIFY %s\n", deck_model_notice_from_line(line + 10) ? "OK" : "INVALID");
-            fflush(stdout);
+            host_write("AD_NOTIFY %s\n", deck_model_notice_from_line(line + 10) ? "OK" : "INVALID");
         }
         if (!overflow && strncmp(line, "AD_AMBIENT", 10) == 0 && (line[10] == '\0' || line[10] == ' ')) {
             deck_model_set_ambient(line[10] == ' ' ? line + 11 : "");
-            printf("AD_AMBIENT OK\n");
-            fflush(stdout);
+            host_write("AD_AMBIENT OK\n");
         }
         if (!overflow && strncmp(line, "AD_BRIGHTNESS ", 14) == 0) {
             int level = 0;
@@ -745,27 +791,24 @@ static void usb_console_task(void *)
                 deck_model_set_brightness(level);
                 deck_model_set_dimmed(false);
                 esp_err_t result = bsp_display_brightness_set(s_brightness);
-                printf("AD_BRIGHTNESS %s %d\n", result == ESP_OK ? "OK" : "FAILED", s_brightness);
+                host_write("AD_BRIGHTNESS %s %d\n", result == ESP_OK ? "OK" : "FAILED", s_brightness);
             } else {
-                printf("AD_BRIGHTNESS INVALID\n");
+                host_write("AD_BRIGHTNESS INVALID\n");
             }
-            fflush(stdout);
         }
         if (!overflow && (!strcmp(line, "AD_PANEL_LOCK 1") || !strcmp(line, "AD_PANEL_LOCK 0"))) {
             deck_model_set_locked(line[14] == '1');
-            printf("AD_PANEL_LOCK OK %c\n", line[14]);
-            fflush(stdout);
+            host_write("AD_PANEL_LOCK OK %c\n", line[14]);
         }
         if (!overflow && strncmp(line, "AD_DISPLAY_DIM ", 15) == 0) {
             int level = 0;
             if (parse_percent(line + 15, 0, 100, &level)) {
                 esp_err_t result = bsp_display_brightness_set(level);
                 if (result == ESP_OK) deck_model_set_dimmed(true);
-                printf("AD_DISPLAY_DIM %s %d\n", result == ESP_OK ? "OK" : "FAILED", level);
+                host_write("AD_DISPLAY_DIM %s %d\n", result == ESP_OK ? "OK" : "FAILED", level);
             } else {
-                printf("AD_DISPLAY_DIM INVALID\n");
+                host_write("AD_DISPLAY_DIM INVALID\n");
             }
-            fflush(stdout);
         }
         if (!overflow && strcmp(line, "AD_DISPLAY_WAKE") == 0) {
             /* The host sends this with every page and every key's feedback. Only a dimmed panel needs the full
@@ -780,8 +823,7 @@ static void usb_console_task(void *)
                 }, nullptr) == LV_RESULT_OK;
                 bsp_display_unlock();
             }
-            printf("AD_DISPLAY_WAKE %s %s\n", esp_err_to_name(result), queued ? "QUEUED" : "NO_REDRAW");
-            fflush(stdout);
+            host_write("AD_DISPLAY_WAKE %s %s\n", esp_err_to_name(result), queued ? "QUEUED" : "NO_REDRAW");
         }
         if (!overflow && strncmp(line, "AD_TIME ", 8) == 0) {
             /* Local PC time "YYYY-MM-DDTHH:MM:SS": the clock works without Wi-Fi. */
@@ -792,8 +834,7 @@ static void usb_console_task(void *)
             /* An optional " 12h" or " 24h" after the time; an older host sends none and the clock stays as it is. */
             const char *format = strchr(line + 8, ' ');
             if (set && format && (!strcmp(format, " 12h") || !strcmp(format, " 24h"))) time_service_set_12h(format[1] == '1');
-            printf("AD_TIME %s\n", set ? "OK" : "INVALID");
-            fflush(stdout);
+            host_write("AD_TIME %s\n", set ? "OK" : "INVALID");
         }
         memset(line, 0, sizeof(line));
         used = 0;
