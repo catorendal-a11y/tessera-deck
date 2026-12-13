@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- GUITION ESP32-P4 v3 panels can [test their onboard microphone](docs/MICROPHONE.md) with a 10-second clip confirmed on the touchscreen.
+
 ## 1.2.13
 
 The panel firmware changes for the 12 readings, so give the panel an *Update* after you update Tessera. A panel on 1.2.12 works with this host and shows 8 readings until then.

@@ -18,6 +18,9 @@
 #include "esp_timer.h"
 #include "deck_images.h"
 #include "protocol_version.h"
+#ifdef TESSERA_MIC
+#include "mic/test.h"
+#endif
 #include "sdkconfig.h"
 #ifdef CONFIG_ESP_CONSOLE_UART
 #include "driver/uart.h"
@@ -544,6 +547,9 @@ static void usb_console_task(void *)
             }
             fflush(stdout);
         }
+#ifdef TESSERA_MIC
+            mic::tick();
+#endif
             rx_size = host_link_read(received, sizeof(received));
             rx_at = 0;
             if (rx_size <= 0) continue;
@@ -557,6 +563,23 @@ static void usb_console_task(void *)
         }
         line[used] = '\0';
         if (!overflow && used) deck_model_note_host();
+#ifdef TESSERA_MIC
+        if (!overflow && !strncmp(line, "AD_MIC ", 7)) {
+            static char answer[mic::ReplySize];
+            if (deck_model_locked() || deck_model_dimmed() || s_ota.active) {
+                mic::cancel();
+                printf("AD_MIC LOCKED\n");
+            } else {
+                mic::command(line + 7, answer);
+                printf("%s\n", answer);
+                memset(answer, 0, sizeof(answer));
+            }
+            fflush(stdout);
+            used = 0;
+            continue;
+        }
+        if (!overflow && !strncmp(line, "AD_OTA_", 7)) mic::cancel();
+#endif
         std::string image_reply;
         if (!overflow && strncmp(line, "AD_OTA_", 7) == 0) {
             ota_command(line);
@@ -575,6 +598,9 @@ static void usb_console_task(void *)
                 cJSON *reply=cJSON_CreateObject();const esp_app_desc_t *app=esp_app_get_description();
                 cJSON_AddStringToObject(reply,"type","info");cJSON_AddStringToObject(reply,"boardId",BOARD_ID);
                 cJSON_AddStringToObject(reply,"firmwareVersion",app->version);cJSON_AddNumberToObject(reply,"protocol",TESSERA_PROTOCOL);cJSON_AddNumberToObject(reply,"bootId",boot_id);
+#ifdef TESSERA_MIC
+                cJSON_AddNumberToObject(reply, "micTest", 1);
+#endif
                 cJSON_AddNumberToObject(reply,"uptime",esp_timer_get_time()/1000000);cJSON_AddNumberToObject(reply,"heap",heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
                 cJSON_AddNumberToObject(reply,"psramFree",heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
                 /* Screen and image cache size; a host that finds none assumes 1024 x 600 and 8 MiB. */

@@ -5,6 +5,9 @@
 #include "deck_model.h"
 #include "time_service.h"
 #include "ui_palette.h"
+#ifdef TESSERA_MIC
+#include "mic/test.h"
+#endif
 #include <Arduino.h>
 #include <cctype>
 #include <cmath>
@@ -1044,6 +1047,74 @@ bool question_waiting() {
     for(int i=0;i<count;++i)if(list[i].state==DECK_AGENT_WAITING&&list[i].asks)return true;
     return false;
 }
+#ifdef TESSERA_MIC
+/* The desktop can request this sheet. Only a touch on Record gives consent.
+ * Keep it on the top layer so a profile switch never hides a live recording. */
+lv_obj_t *mic_sheet=nullptr,*mic_title=nullptr,*mic_hint=nullptr,*mic_level=nullptr,*mic_start=nullptr;
+unsigned mic_generation=0;
+void update_mic() {
+    auto state=mic::view();
+    if(state.stage!=mic::Stage::Idle&&(deck_model_locked()||deck_model_dimmed())){
+        mic::cancel();state=mic::view();
+    }
+    if(mic_sheet&&(state.stage==mic::Stage::Idle||state.generation!=mic_generation)){
+        wait_release_all();lv_obj_delete(mic_sheet);mic_sheet=nullptr;
+    }
+    if(state.stage==mic::Stage::Idle)return;
+    const int width=sc(560),height=sc(320),margin=sc(32),room=width-2*margin;
+    if(!mic_sheet){
+        mic_generation=state.generation;
+        wait_release_all();
+        mic_sheet=box(lv_layer_top(),0,0,W,H,0,Bg);
+        lv_obj_set_style_bg_opa(mic_sheet,LV_OPA_80,0);lv_obj_set_clickable(mic_sheet,true);
+        auto *card=box(mic_sheet,(W-width)/2,(H-height)/2,width,height,sc(24),Card);
+        lv_obj_set_style_border_width(card,2,0);lv_obj_set_style_border_color(card,lv_color_hex(Line),0);
+        label(card,"PANEL MICROPHONE",margin,sc(30),room,fit(&fq_font_dejavu_bold_20),Cyan);
+        mic_title=label(card,"",margin,sc(72),room,fit(&fq_font_dejavu_bold_28),Text);
+        mic_hint=label(card,"",margin,sc(122),room,fit(&fq_font_dejavu_20),Soft);
+        auto *track=box(card,margin,sc(178),room,sc(14),sc(7),Line);
+        mic_level=box(track,0,0,0,sc(14),sc(7),Accent);
+        auto button=[&](int x,int w,const char *title,uint32_t color,uint32_t ink){
+            auto *key=box(card,x,sc(228),w,sc(60),sc(14),color);
+            lv_obj_set_clickable(key,true);
+            auto *caption=label(key,title,0,0,w,fit(&fq_font_dejavu_bold_20),ink);
+            lv_obj_set_style_text_align(caption,LV_TEXT_ALIGN_CENTER,0);lv_obj_center(caption);
+            lv_obj_set_style_bg_opa(key,LV_OPA_70,LV_STATE_PRESSED);
+            return key;
+        };
+        auto *stop=button(margin,sc(180),"Cancel",Line,Text);
+        lv_obj_add_event_cb(stop,[](lv_event_t*){mic::cancel();},LV_EVENT_CLICKED,nullptr);
+        mic_start=button(margin+sc(196),room-sc(196),"Record 10 seconds",Accent,Bg);
+        lv_obj_add_event_cb(mic_start,[](lv_event_t*){
+            if(!deck_model_locked()&&!deck_model_dimmed())mic::approve(mic_generation);
+        },LV_EVENT_CLICKED,nullptr);
+    }
+    const bool waiting=state.stage==mic::Stage::Prompt;
+    const bool active=state.stage==mic::Stage::Recording;
+    lv_obj_set_hidden(mic_start,!waiting);
+    char title[72],hint[96];
+    if(active){
+        snprintf(title,sizeof(title),"Recording    %.1f / 10 s",double(state.count)/mic::Rate);
+        snprintf(hint,sizeof(hint),"Speak normally.   Clips %d    Overruns %d",state.clipped,state.overruns);
+    }else if(waiting){
+        strcpy(title,"Test this microphone?");
+        strcpy(hint,"Send a 10-second clip to the connected PC.");
+    }else if(state.stage==mic::Stage::Ready){
+        strcpy(title,"Microphone off");
+        strcpy(hint,"Transferring the test clip to the PC...");
+    }else{
+        strcpy(title,"Recording stopped");
+        strcpy(hint,"Check the microphone test on your PC.");
+    }
+    if(strcmp(lv_label_get_text(mic_title),title))lv_label_set_text(mic_title,title);
+    if(strcmp(lv_label_get_text(mic_hint),hint))lv_label_set_text(mic_hint,hint);
+    set_color(mic_title,LV_STYLE_TEXT_COLOR,active?Red:Text);
+    const int length=active?int(room*std::sqrt(state.level/32768.f)):0;
+    lv_obj_set_width(mic_level,length);
+    set_color(mic_level,LV_STYLE_BG_COLOR,state.level>32000?Red:Accent);
+}
+#endif
+
 void update(lv_timer_t*) {
     if(button_version!=deck_model_buttons_version())build_keys();
     else {
@@ -1081,6 +1152,9 @@ void update(lv_timer_t*) {
     update_lock();
     update_ambient();
     update_notice();
+#ifdef TESSERA_MIC
+    update_mic();
+#endif
     /* Runs every 40 ms: only touch the label when the minute changed. */
     const char *clock_now=time_service_time_text();
     if(strcmp(lv_label_get_text(clock_label),clock_now))lv_label_set_text(clock_label,clock_now);
