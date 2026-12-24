@@ -34,4 +34,5 @@ jobs:
       - name: Install pip-audit
         run: python -m pip install pip-audit==2.10.1
       - name: Audit the locked versions
-        run: python -m pip_audit --require-hashes -r host/requirements.lock
+        # CVE-2026-137940 is in ImageMath, which the host never uses, and Pillow has no fixed version yet. Remove the exception when it does.
+        run: python -m pip_audit --require-hashes -r host/requirements.lock --ignore-vuln CVE-2026-137940
