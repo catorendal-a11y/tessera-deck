@@ -16,6 +16,7 @@
 #include "ui/ui.h"
 #include "ui/ui_palette.h"
 #include "ui/icon_pack.h"
+#include "mic/test.h"
 
 static uint32_t tick=10000;static std::vector<uint8_t> pixels;static unsigned flushes=0;
 /* The screen (TESSERA_SCREEN=800x480, default 1024x600) and the panel's layout from the same formulas as ui.cpp:
@@ -400,6 +401,60 @@ static void test_lock_covers_agents_and_mixer(){
     deck_model_set_locked(false);updates();tap(fader_x(),mute_y());assert(taken()==R"({"type":"mute","id":"speaker"})");
     tap(fader_x(),mute_y());while(!taken().empty()){}ui_show_view(0);updates();
 }
+static void test_microphone(){
+    char reply[mic::ReplySize]{};
+    auto ask=[&](const std::string& op){
+        return mic::command(("0123456789abcdef "+op).c_str(),reply);
+    };
+    mic::cancel();mic::test_now=0;
+    ask("ARM");assert(!strcmp(reply,"AD_MIC WAIT"));updates();
+    assert(find(lv_layer_top(),"Test this microphone?"));capture("mic-prompt.ppm");
+    const unsigned old=mic::view().generation;
+    ask("READ 0");assert(!strcmp(reply,"AD_MIC INVALID"));
+    ask("RECORD");assert(!strcmp(reply,"AD_MIC INVALID"));
+    mic::approve(old);assert(mic::view().stage==mic::Stage::Prompt);  // a tap already landing
+    mic::test_now=800;
+    tap(width/2+sc(95),height/2+sc(98));
+    assert(mic::view().stage==mic::Stage::Recording);
+    int16_t frame[mic::Frame]{};frame[0]=-32768;frame[1]=10000;
+    mic::test_frame(frame);
+    assert(mic::view().count==320&&mic::view().clipped==1);
+    frame[0]=0;
+    for(int i=1;i<200;++i)mic::test_frame(frame);
+    updates();assert(find(lv_layer_top(),"Recording    4.0 / 10 s"));capture("mic-recording.ppm");
+    tap(width/2-sc(158),height/2+sc(98));
+    ask("READ 0");assert(!strcmp(reply,"AD_MIC CLOSED"));
+    ask("ARM");mic::test_now+=800;mic::approve(old);assert(mic::view().stage==mic::Stage::Prompt);
+    mic::approve(mic::view().generation);mic::test_now+=1900;
+    mic::test_frame(frame);assert(mic::view().stage==mic::Stage::Idle);
+    ask("ARM");mic::test_now+=800;mic::approve(mic::view().generation);
+    for(int i=0;i<mic::Frames;++i)mic::test_frame(frame,1);
+    assert(mic::view().stage==mic::Stage::Error);ask("READ 0");assert(!strcmp(reply,"AD_MIC INVALID"));
+    ask("STOP");
+    ask("ARM");mic::test_now+=800;mic::approve(mic::view().generation);
+    frame[mic::Frame-1]=-2;
+    for(int i=0;i<mic::Frames;++i){
+        if(i%20==0)ask("POLL");
+        frame[0]=i;  // A repeated frame with a new sequence number must fail the test.
+        mic::test_now+=20;mic::test_frame(frame);
+    }
+    ask("POLL");assert(!strncmp(reply,"AD_MIC READY 160000 ",20));
+    mic::command("abcdef0123456789 READ 0",reply);assert(!strcmp(reply,"AD_MIC CLOSED"));
+    ask("READ 1");assert(!strcmp(reply,"AD_MIC INVALID"));
+    for(unsigned i=0;i<mic::Frames;++i){
+        if(i==1){ask("READ 0");assert(!strcmp(reply,"AD_MIC INVALID"));}
+        const auto n=ask("READ "+std::to_string(i));
+        char first[5];snprintf(first,sizeof(first),"%02x%02x",i&255,(i>>8)&255);
+        const auto expected="AD_MIC DATA "+std::to_string(i)+" "+first+"1027"+
+                            std::string((mic::Frame-3)*4,'0')+"feff";
+        assert(n==expected.size()&&reply[n]==0&&expected==reply);
+    }
+    ask("READ 499");assert(!strcmp(reply,"AD_MIC CLOSED"));
+    ask("ARM");deck_model_set_locked(true);updates();
+    assert(mic::view().stage==mic::Stage::Idle);deck_model_set_locked(false);updates();
+    assert(!find(lv_layer_top(),"Test this microphone?"));
+}
+
 static void test_about_sheet(){
     /* A long press on the logo opens a sheet with the firmware, the PC link and a brightness slider; a tap outside closes it. */
     keep_host(1000);tap(rail_x(),logo_y());assert(!visible("Brightness"));
@@ -723,7 +778,7 @@ int main(int argc,char** argv){
      {"host disconnect and reconnect",test_host_disconnect_reconnect},{"agents",test_agents},{"agent words change in place",test_agent_words_change_in_place},{"agent allow and deny",test_agent_allow_deny},
      {"agent tap follows its lane",test_agent_tap_follows_its_lane},
      {"agent questions",test_agent_questions},{"mixer",test_mixer},{"rail shortcuts",test_rail_shortcuts},
-     {"rail back after a shortcut",test_rail_back_after_shortcut},{"panel lock",test_panel_lock},{"lock covers agents and mixer",test_lock_covers_agents_and_mixer},{"about sheet",test_about_sheet},
+     {"rail back after a shortcut",test_rail_back_after_shortcut},{"panel lock",test_panel_lock},{"lock covers agents and mixer",test_lock_covers_agents_and_mixer},{"about sheet",test_about_sheet},{"microphone consent, capture and download",test_microphone},
      {"status screen",test_status_screen},{"image cache",test_image_cache},{"image upload with acknowledgements",test_image_upload_ack},{"key styling",test_key_styling},
      {"tap after a layout swap",test_tap_after_layout_swap},{"image fills its key",test_image_fills_its_key},
      {"ambient clock",test_ambient_clock},{"icon pack",test_icon_pack},{"boot screen",test_boot_screen},{"notice banner",test_notice_banner},
