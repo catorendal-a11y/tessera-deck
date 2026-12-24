@@ -65,7 +65,8 @@ jobs:
       - name: Terminal self-check
         run: python host/tessera_terminal.py --check
       - name: Dependency audit
-        run: python -m pip_audit -r host/requirements.txt
+        # CVE-2026-137940 is in ImageMath, which the host never uses, and Pillow has no fixed version yet. Remove the exception when it does.
+        run: python -m pip_audit -r host/requirements.txt --ignore-vuln CVE-2026-137940
 
   host-linux:
     name: "Linux host (Python ${{ matrix.python }}: tests that are not Windows-only)"
