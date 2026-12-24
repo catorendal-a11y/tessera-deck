@@ -1,4 +1,5 @@
 """Offline Ethernet tests. No physical panel or user configuration is touched."""
+import errno
 import json
 from pathlib import Path
 import socket
@@ -102,9 +103,62 @@ class EthernetTests(unittest.TestCase):
             ports.return_value = []
             daemon.panel, daemon.port = daemon.open_panel()
             network.assert_called_once()
-            self.assertTrue(daemon.usb_returned())
+            self.assertEqual(daemon.usb_returned(), (self.panel, 'COM5'))
             with patch.object(deck, '_installed_ports', return_value={'COM5': 'another'}):
-                self.assertFalse(daemon.usb_returned())
+                self.assertIsNone(daemon.usb_returned())
+
+    def test_busy_or_denied_usb_keeps_lan_until_one_verified_handoff(self):
+        d = self.daemon
+        d.device_state_path.write_text(json.dumps({'serial': 'test'}))
+        network = d.panel = Mock(transport='ethernet', info={})
+        d.panel_factory = Mock(side_effect=[OSError(errno.EBUSY, 'busy'), PermissionError(errno.EACCES, 'denied'),
+                                            self.panel])
+        with patch.object(deck, '_installed_ports', return_value={'COM4': 'other', 'COM5': 'test'}), \
+                patch.object(deck, 'pinned_port', return_value=None), patch.object(lan, 'open_paired') as paired:
+            for _ in range(2):
+                self.assertIsNone(d.usb_returned())
+                self.assertIs(d.panel, network)
+                self.assertFalse(d.connection_failed.is_set())
+                network.close.assert_not_called()
+            # Run one iteration of the real handoff. Opening the port twice would lose the verified handle.
+            d.worker_loop = d.reader_loop = d.heartbeat_loop = Mock()
+            d.pc.start = d.pc.stop = d.log = d.publish_runtime = Mock()
+            d.agent_scan_at = d.stats_scan_at = float('inf')
+            d.fire_trigger = lambda when: d.stop.set()
+            with patch.object(deck, '__file__', str(self.folder / 'tesserad.py')), patch.object(deck, 'ControlServer'), \
+                    patch.object(deck, 'PluginManager'), patch.object(deck, 'remember_port'):
+                d.run()
+            self.assertIs(d.panel, self.panel)
+            self.assertEqual(d.port, 'COM5')
+            self.assertFalse(d.connection_failed.is_set())
+            self.panel.push_buttons.assert_called_once()
+            self.assertEqual([call.args[0] for call in d.panel_factory.call_args_list], ['COM5'] * 3)
+            network.close.assert_called_once()
+            paired.assert_not_called()
+
+    def test_pinned_usb_link_skips_incompatible_board_until_replug(self):
+        d = self.daemon
+        d.panel = Mock(transport='ethernet')
+        d.panel_factory = Mock(side_effect=[deck.DeviceRejected('wrong board', kind='board'), self.panel])
+        link = '/dev/serial/by-id/panel'
+        with patch.object(deck, 'pinned_port', return_value=link), patch.object(deck, 'device_name', return_value='/dev/ttyUSB0'), \
+                patch.object(deck, '_installed_ports', return_value={'/dev/ttyUSB0': 'other'}) as ports:
+            self.assertIsNone(d.usb_returned())
+            self.assertIsNone(d.usb_returned())
+            d.panel_factory.assert_called_once_with(link, d.log)
+            ports.return_value = {'/dev/ttyUSB0': 'test'}
+            self.assertEqual(d.usb_returned(), (self.panel, link))
+
+    def test_usb_and_ethernet_failures_are_reported_together(self):
+        d = self.daemon
+        d.panel_factory = Mock(side_effect=OSError(errno.EBUSY, 'busy'))
+        for error in (OSError('Ethernet: timeout'), ValueError('invalid IPv4 address')):
+            with self.subTest(error=error), patch.object(deck, '_installed_ports', return_value={'COM5': 'test'}), \
+                    patch.object(deck, 'pinned_port', return_value='COM5'), patch.object(lan, 'open_paired', side_effect=error):
+                with self.assertRaises(OSError) as raised:
+                    d.open_panel()
+                self.assertIn('COM5 is in use', str(raised.exception))
+                self.assertIn(str(error), str(raised.exception))
 
     def test_switch_drops_stale_events_and_preserves_usb_id(self):
         self.daemon.device_state_path.write_text(json.dumps({'serial': 'test'}))

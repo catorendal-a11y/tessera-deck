@@ -465,7 +465,7 @@ class Editor:
             for link in sorted(Path('/dev').glob('*')) + sorted(Path('/dev/serial/by-id').glob('*')):
                 device = next((item for item in ports if link.is_symlink() and item['port'] == os.path.realpath(link)), None)
                 if device:
-                    ports.append({'port': str(link), 'name': f'{link} Â· fixed name of {device["port"]}', 'panel': device['panel']})
+                    ports.append({'port': str(link), 'name': f'{link} · fixed name of {device["port"]}', 'panel': device['panel']})
         pinned = host_runtime.stored_pin(self.path.parent)
         # a udev link the user wrote is not in the list, yet the device behind it may be
         present = bool(pinned) and any(item.device == device_name(pinned) for item in listed)

@@ -1116,21 +1116,16 @@ class Daemon(DisplayMixin, BackgroundMixin, PressMixin):
                             if port in installed and installed[port] == entry[0]}
 
     def usb_returned(self):
-        if getattr(self.panel, 'transport', None) != 'ethernet':
-            return False
-        with contextlib.suppress(ImportError, OSError):
-            ports = _installed_ports()
-            pinned = pinned_port(self.device_state_path.parent)
-            return pinned in ports if pinned else any(
-                is_remembered_panel(p, self.device_state_path, ports) for p in ports)
-        return False
+        """Only hand off a live LAN session once USB has opened and answered the handshake."""
+        if getattr(self.panel, 'transport', None) != 'ethernet' or self.connection_failed.is_set():
+            return None
+        try:
+            return self._open_usb(pinned_port(self.device_state_path.parent), [], returning=True)
+        except Exception as exc:  # an unexpected driver error must not end the running LAN host
+            self.log(f'USB check failed: {exc!r}')
+            return None
 
     def port_tick(self):
-        if self.usb_returned():
-            self.fail_link(self.panel)
-        self._refresh_usb_ports()
-
-    def _refresh_usb_ports(self):
         """Each second while no panel is connected: the wait between attempts grows to 10 s, and a replug inside it
         must still count. Listing the ports opens none of them. A replug quicker than a second can be missed: pyserial
         gives no id per connection, and a reset (also a flasher's) keeps the port in the list."""
@@ -1138,18 +1133,22 @@ class Daemon(DisplayMixin, BackgroundMixin, PressMixin):
             with contextlib.suppress(ImportError, OSError):
                 self.forget_unplugged(_installed_ports())
 
-    def open_panel(self):
-        """Open the first candidate port that completes the identity and protocol handshake."""
-        failures = []
-        # the user named the panel's port: no other device is opened, and the panel is not followed to another port
-        pinned = pinned_port(self.device_state_path.parent)
+    def _open_usb(self, pinned, failures, *, returning=False):
+        """Use the same identity checks and rejected-device history on startup and on USB return."""
         try:
             installed = _installed_ports()
         except (ImportError, OSError):
             installed = {}  # a list that failed says nothing about what was unplugged: the records stay
         else:
             self.forget_unplugged(installed)
-        for port in [pinned] if pinned else candidate_ports(self.args.port, self.device_state_path, installed):
+        if pinned:
+            ports = [pinned] if not returning or device_name(pinned) in installed else []
+        elif returning:
+            # Do not probe unrelated boards while LAN is working. Opening a UART can reset the board.
+            ports = [p for p in installed if is_remembered_panel(p, self.device_state_path, installed)]
+        else:
+            ports = candidate_ports(self.args.port, self.device_state_path, installed)
+        for port in ports:
             device = device_name(port)  # the port list's name; a pinned port on Linux may be a link to it
             entry = self.passed_over.get(device)
             if entry and entry[2] >= SILENT_TRIES:
@@ -1168,9 +1167,22 @@ class Daemon(DisplayMixin, BackgroundMixin, PressMixin):
                     self.passed_over[device] = [installed[device], str(exc), silent if exc.kind == 'silent' else SILENT_TRIES]
             except OSError as exc:
                 failures.append(port_trouble(port, exc))
-        paired = panel_ethernet.open_paired(self.device_state_path.parent, self.log)
-        if paired is not None:
-            return paired
+        return None
+
+    def open_panel(self):
+        """Prefer a verified USB panel, then try the paired Ethernet device."""
+        failures = []
+        pinned = pinned_port(self.device_state_path.parent)
+        usb = self._open_usb(pinned, failures)
+        if usb is not None:
+            return usb
+        try:
+            paired = panel_ethernet.open_paired(self.device_state_path.parent, self.log)
+        except (OSError, ValueError) as exc:
+            failures.append(str(exc))
+        else:
+            if paired is not None:
+                return paired
         if pinned:  # the likeliest cause is a panel that now has another port name, which a pinned host does not follow
             failures.append(f'Tessera is set to use only {pinned}')
         raise OSError('; '.join(failures) or 'No USB port found')
@@ -1196,13 +1208,16 @@ class Daemon(DisplayMixin, BackgroundMixin, PressMixin):
                             continue
                     except (ValueError, OSError, AttributeError):
                         pass
-                if (self.panel is None or self.connection_failed.is_set()) and time.monotonic() >= retry_at:
+                usb = self.usb_returned()
+                if usb is not None or ((self.panel is None or self.connection_failed.is_set()) and time.monotonic() >= retry_at):
                     if self.panel:
+                        self.fail_link(self.panel)
                         with contextlib.suppress(OSError):  # a port that is gone can fail to close
                             self.panel.close()
                     self.panel = None
                     try:
-                        self.take_link(*self.open_panel())
+                        # Reuse the verified handle. Closing and reopening it risks a busy port or another board reset.
+                        self.take_link(*(usb or self.open_panel()))
                         if self.question_open():  # after the flag: the worker skips a question while the link is down
                             self.enqueue(('question',))
                         connect_error = None

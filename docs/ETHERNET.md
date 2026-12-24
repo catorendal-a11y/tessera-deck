@@ -27,6 +27,8 @@ USB-C wall supply ────────────────────�
 
 To test recovery, unplug only RJ45 while on wall power. Wait for **NO PC**, reconnect RJ45 and wait for **LAN**. No old press should run. Tap once and check for one new tab. Restore USB data to the PC and confirm **USB** takes priority. Repeat after restarting the host and after restarting the panel.
 
+If another program holds the USB port or the PC lacks permission to open it, Tessera keeps the working LAN connection. Once the host can open the remembered or pinned port and verify the panel, it switches to USB. If neither connection works, check the host log for both errors.
+
 ## Troubleshooting
 
 | Symptom | What to do |
