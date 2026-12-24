@@ -764,7 +764,7 @@ void add_offline_card(lv_obj_t *area) {
     auto *card=box(lv_obj_get_parent(area),Pad+(ContentW-width)/2,H/2-sc(80),width,sc(150),sc(22),WarnBg);
     lv_obj_set_style_border_width(card,2,0);lv_obj_set_style_border_color(card,lv_color_hex(Amber),0);
     auto *title=label(card,"PC not connected",0,sc(34),width,fit(&fq_font_dejavu_bold_28),Amber);lv_obj_set_style_text_align(title,LV_TEXT_ALIGN_CENTER,0);
-    auto *hint=label(card,"Start Tessera on the PC, or check the USB cable",0,sc(86),width,fit(&fq_font_dejavu_20),Soft);lv_obj_set_style_text_align(hint,LV_TEXT_ALIGN_CENTER,0);
+    auto *hint=label(card,"Start Tessera on the PC or check the connection",0,sc(86),width,fit(&fq_font_dejavu_20),Soft);lv_obj_set_style_text_align(hint,LV_TEXT_ALIGN_CENTER,0);
     lv_obj_bind_int(card,link_subject,hide_when_linked);lv_obj_bind_int(area,link_subject,dim_when_unlinked);
 }
 /* ---- About sheet: a long press on the logo shows the firmware, the PC link and a brightness slider. ---- */
@@ -821,7 +821,14 @@ void update_lock() {
 
 void update_link() {
     const int linked=deck_model_host_linked(HostTimeoutMs)?1:0;
-    if(linked==lv_subject_get_int(link_subject))return;
+    static bool was_lan=false;
+    const bool lan=deck_model_on_lan();
+    if(linked==lv_subject_get_int(link_subject)){
+        if(linked&&lan!=was_lan)lv_label_set_text(link_label,lan?"LAN":"USB");
+        was_lan=lan;
+        return;
+    }
+    was_lan=lan;
     lv_subject_set_int(link_subject,linked);  /* the rail's NO PC, the About line, the offline cards and the dimming follow */
     if(linked){agents_dirty=true;sync_stats();return;}
     for(auto *summary:{agents_summary,stats_summary}){lv_label_set_text(summary,"PC not connected");lv_obj_set_style_text_color(summary,lv_color_hex(Amber),0);}
@@ -1129,7 +1136,10 @@ extern "C" void ui_init(void) {
     rail_items=clear_box(rail,0,0,Rail,H);
     /* Bold 20 is too wide for a narrower rail. */
     link_label=label(rail,"NO PC",0,H-sc(74),Rail,small?&fq_font_dejavu_16:&fq_font_dejavu_bold_20,Amber);lv_obj_set_style_text_align(link_label,LV_TEXT_ALIGN_CENTER,0);
-    lv_obj_bind_int(link_label,link_subject,hide_when_linked);
+    lv_obj_bind_int(link_label,link_subject,[](lv_obj_t *line,int32_t linked) {
+        lv_label_set_text(line,linked==1?(deck_model_on_lan()?"LAN":"USB"):"NO PC");
+        set_color(line,LV_STYLE_TEXT_COLOR,linked==1?Accent:Amber);
+    });
     clock_label=label(rail,"--:--",0,H-sc(44),Rail,fit(&fq_font_dejavu_20),Soft);lv_obj_set_style_text_align(clock_label,LV_TEXT_ALIGN_CENTER,0);
     for(lv_indev_t *indev=lv_indev_get_next(nullptr);indev;indev=lv_indev_get_next(indev))lv_indev_add_event_cb(indev,wake_touch,LV_EVENT_PRESSED,nullptr);
     build_ambient();

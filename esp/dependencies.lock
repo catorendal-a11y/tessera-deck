@@ -121,6 +121,20 @@ dependencies:
       registry_url: https://components.espressif.com/
       type: service
     version: 2.9.0
+  espressif/ip101:
+    component_hash: ca74de570dda7c2e79ce501b935638b2957fd9ac42424ed30d854f1962970471
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=6.0'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    targets:
+    - esp32
+    - esp32p4
+    - esp32s31
+    version: 1.1.0
   espressif/lz4:
     component_hash: 028a13aa2898cb69981d45eaf02edcdb1ef4bfad4e17e4e76e1588a07573d72c
     dependencies:
@@ -131,6 +145,16 @@ dependencies:
       registry_url: https://components.espressif.com
       type: service
     version: 1.10.0
+  espressif/mdns:
+    component_hash: 2fa43caa78cc170842255bc7bf71f306bc815cae12e9496bfb12372423019ac7
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=5.0'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 1.15.1
   espressif/usb:
     component_hash: 99eee72ea224d9117d4c342442717a1f20bf8112e2ab5d7d7038b827874f4c92
     dependencies:
@@ -192,9 +216,11 @@ direct_dependencies:
 - espressif/esp_lcd_lt8912b
 - espressif/esp_lcd_touch_gt911
 - espressif/esp_lvgl_port
+- espressif/ip101
+- espressif/mdns
 - espressif/usb
 - idf
 - lvgl/lvgl
-manifest_hash: 7ed856b64dd4fc108d7fa9644e3e8b2c69a878b7da6e5aa793fd8b63663adfaa
+manifest_hash: 389b1b47b07e3b94e7d64b6d555a9dbf037650981a295ce7dcb6ebf21e5734f6
 target: esp32p4
 version: 3.0.0

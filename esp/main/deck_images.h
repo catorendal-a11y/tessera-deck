@@ -20,4 +20,5 @@ void deck_image_keep(const std::vector<std::string>& ids);
 // Changes whenever an image is stored, so a key waiting for one can tell it has arrived.
 uint32_t deck_image_generation();
 // USB task only; publishes immutable decoded frames after complete validation.
+void deck_image_abort();
 bool deck_image_command(const char* line, std::string& response);

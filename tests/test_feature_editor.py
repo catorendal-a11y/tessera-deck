@@ -297,6 +297,24 @@ return {full, still, moved: config.profiles.Main.pages.Free.map(b => b.id), othe
         self.assertEqual((found['still'], found['moved'], found['other']), (1, [3], ['Full', 'Free']))
 
 
+    def test_ethernet_dialog_tracks_active_link_and_address(self):
+        found = run_editor(self, r"""
+ethernetConfig = {enabled:true, paired:true, name:'tessera-010203040506', last:'192.168.1.25'};
+const one = transport => {
+  dashboard = {device:{connected:!!transport, transport, ethernet: transport ? {
+    enabled:true, paired:true, name:ethernetConfig.name, ip:'192.168.1.25', state:'ready'} : null}};
+  renderEthernet();
+  return [$('#eth-link').textContent, $('#eth-address').textContent, $('#eth-state').textContent];
+};
+return [one('usb'),one('ethernet'),one(null),
+    firmwareNote({version:'1.2.13'}, {transport:'ethernet'}, '1.2.13')];
+""")
+        self.assertEqual(found[:3], [
+            ['USB active', '192.168.1.25', 'Paired · Ethernet ready'],
+            ['Ethernet active', '192.168.1.25', 'Paired · Ethernet ready'],
+            ['Disconnected', 'Last IP 192.168.1.25', 'Paired · Ethernet waiting for panel']])
+        self.assertIn('USB', found[3])
+
     def test_the_firmware_dialog_offers_the_packages_for_the_boards_the_panel_can_be(self):
         found = run_editor(self, r"""
 const packages = [{path: 'v3-9', board: 'tessera-p4-v3', version: '1.2.9'}, {path: 'p4-9', board: 'tessera-p4', version: '1.2.9'},

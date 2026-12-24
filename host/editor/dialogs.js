@@ -46,6 +46,7 @@ function versionOrder(a, b) {
 /* What to know before Install: the chosen package against the panel's firmware, and whether a package for this
    Tessera is here at all. Without it the dialog offered an older package and Install went back to it in silence. */
 function firmwareNote(chosen, device, host, newest = chosen) {
+  if (device.transport === 'ethernet') return 'Connect this panel by USB before installing firmware.';
   if (!chosen) return '';
   const lines = [], has = device.connected && device.firmware;
   if (has && versionOrder(chosen.version, device.firmware) < 0) lines.push(`This package is older than the firmware on the panel (${device.firmware}). Installing it goes back to ${chosen.version}.`);
@@ -116,7 +117,7 @@ async function refreshFirmware() {
   select.value = newest ? newest.path : '';
   $('.firmware-all').hidden = !hidden && !$('#firmware-all').checked;
   const note = () => { const text = firmwareNote(shown.find(p => p.path === select.value), panel, info.host, newest); $('#firmware-note').textContent = text; $('#firmware-note').hidden = !text; };
-  select.onchange = () => { $('#firmware-install').disabled = !select.value; note(); };
+  select.onchange = () => { $('#firmware-install').disabled = !select.value || device.transport === 'ethernet'; note(); };
   note();
   // The protocol number only matters to the user when it differs from the newest package's.
   const protocol = newest && device.connected && device.protocol != null && newest.protocol !== device.protocol ? ` · protocol ${device.protocol}, package needs ${newest.protocol}` : '';
@@ -126,7 +127,7 @@ async function refreshFirmware() {
     : found ? `New panel on ${found.port}: ${chipName(found.chip)} revision v${found.revision}, no Tessera firmware answers · ${tessera}`
     : `The panel is not connected · ${tessera}`;
   $('#firmware-detect').hidden = device.connected;
-  $('#firmware-install').disabled = !select.value;
+  $('#firmware-install').disabled = !select.value || device.transport === 'ethernet';
   if (info.job.state === 'running') pollFirmware();
   return info;
 }
@@ -168,6 +169,49 @@ async function pollFirmware() {
   $('#firmware-install').disabled = job.state === 'running' || !$('#firmware-package').value;
   $('#host-update').disabled = job.state === 'running';  // the restart after a program update would cut the install off
 }
+let ethernetConfig={}, ethernetBusy=false;
+function renderEthernet(){
+  const device=dashboard.device||{}, eth=device.ethernet||{};
+  const usb=device.connected&&device.transport==='usb'&&!!eth.name;
+  const on=eth.enabled??ethernetConfig.enabled, paired=ethernetConfig.paired;
+  const different=usb&&paired&&eth.name!==ethernetConfig.name;
+  $('#eth-link').textContent=device.connected?(usb?'USB active':device.transport==='ethernet'?'Ethernet active':'USB connected'):'Disconnected';
+  $('#eth-address').textContent=eth.ip||(!device.connected&&ethernetConfig.last?'Last IP '+ethernetConfig.last:'No IP address');
+  const state=eth.state||(on?'waiting for panel':'off');
+  $('#eth-state').textContent=different?'A different panel is connected. Pair over USB to replace the saved panel.':
+    usb&&!eth.paired&&paired?'Pair again over USB':(paired?'Paired':'Not paired')+' · Ethernet '+state;
+  for(const button of document.querySelectorAll('[data-eth]')){
+    const action=button.dataset.eth;
+    button.disabled=ethernetBusy||({pair:!usb,on:!usb||different||!paired||!eth.paired||on,off:!usb||different||!on,forget:!usb||different||!(paired||eth.paired),address:!paired}[action]??false);
+    if(action==='pair')button.textContent=paired?'Pair again':'Pair over USB';
+  }
+  $('#eth-manual').disabled=ethernetBusy||!paired;
+}
+async function ethernetAction(action){
+  if(ethernetBusy)return;
+  if((action==='forget'||(action==='pair'&&ethernetConfig.paired))&&
+     !await askDialog(action==='forget'?'Forget this panel?':'Replace pairing key?',
+        'The existing Ethernet key will stop working. USB will remain available.',{ok:'Continue',danger:true}))return;
+  ethernetBusy=true;
+  const result=$('#eth-result');
+  result.textContent=action==='status'?'Reading connection…':'Applying changes…';
+  renderEthernet();
+  try{
+    ethernetConfig=await api('command/ethernet',{action,manual:$('#eth-manual').value});
+    $('#eth-manual').value=ethernetConfig.manual||'';
+    result.textContent=({pair:'Paired. Wait for an IP address before switching to USB wall power.',on:'Ethernet enabled.',off:'Ethernet disabled.',forget:'Pairing removed.',address:'Address saved.',reconnect:'Reconnecting…'})[action]||'';
+    await pollStatus();
+  }catch(error){result.textContent=error.message;}
+  finally{ethernetBusy=false;renderEthernet();}
+}
+$('#ethernet-open').onclick=()=>{
+  document.querySelectorAll('.more-menu').forEach(menu=>{menu.hidden=true;});
+  $('#ethernet-dialog').showModal();
+  ethernetAction('status');
+};
+$('#eth-close').onclick=()=>$('#ethernet-dialog').close();
+for(const button of document.querySelectorAll('[data-eth]'))button.onclick=()=>ethernetAction(button.dataset.eth);
+
 $('#firmware-open').onclick = openFirmware;
 $('#firmware-close').onclick = () => $('#firmware-dialog').close();
 $('#firmware-install').onclick = installFirmware;

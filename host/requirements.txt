@@ -14,3 +14,5 @@ winrt-Windows.Foundation>=3.2,<5!0; sys_platform == "win32"
 winrt-Windows.Foundation.Collections>=3.2,<5!0; sys_platform == "win32"
 keyring>=25,<26; sys_platform == "linux"
 jeepney>=0.9,<1
+noiseprotocol==0.3.1
+zeroconf==0.154.1

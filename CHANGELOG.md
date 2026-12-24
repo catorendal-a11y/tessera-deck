@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- GUITION ESP32-P4 v3.x panels with an RJ45 port can [connect to the host over encrypted Ethernet](docs/ETHERNET.md). Pair once in *Panel → Ethernet*. USB stays the default and takes priority when connected.
+
 ## 1.2.13
 
 The panel firmware changes for the 12 readings, so give the panel an *Update* after you update Tessera. A panel on 1.2.12 works with this host and shows 8 readings until then.

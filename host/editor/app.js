@@ -480,7 +480,7 @@ function portFields(state) {
 async function appSettings() {
   let ports=null;try{ports=await api('command/usb-ports',{});}catch(error){/* the other settings still open; the port fields are left out */}
   dialog('Program settings',[
-  {name:'autostart',label:'Start the USB host automatically when I sign in',type:'checkbox',value:!!dashboard.autostart,note:'The panel is ready without opening the editor window. You can still open Tessera from the desktop to edit.'},
+  {name:'autostart',label:'Start the panel host automatically when I sign in',type:'checkbox',value:!!dashboard.autostart,note:'The panel is ready without opening the editor window. You can still open Tessera from the desktop to edit.'},
   {name:'notifications',label:hostRules.platform==='linux'?'Show desktop notifications':'Show Windows notifications',type:'checkbox',value:config.notifications!==false,note:'When a panel connects or disconnects, an agent waits for you or a timer ends. The tray menu has the same switch.'},
   {name:'autoProfiles',label:'Switch profile automatically by active program',type:'checkbox',value:config.auto_profiles!==false,note:'Turn off if the panel should stay on the program launcher until you switch profile yourself.'},
   {name:'calendar',label:'Calendar for the Next meeting widget (iCal address, optional)',value:config.calendar?.url||'',placeholder:'https://calendar.google.com/calendar/ical/…/basic.ics',note:'Paste the secret iCal address of your Google, Outlook or iCloud calendar. Tessera reads it every five minutes and leaves it out when you export your keys.'},
@@ -588,6 +588,7 @@ async function command(name,data={}) {const result=await api('command/'+name,dat
 function titleCase(value) { return String(value).replace(/(^|[ _\/-])([a-z])/g, (m, p, c) => p + c.toUpperCase()); }
 function renderStatus() {
   const connected=dashboard.device?.connected;
+  if(typeof renderEthernet==='function'&&$('#ethernet-dialog').open)renderEthernet();
   $('#led').classList.toggle('connected',!!connected);$('#led').classList.toggle('waiting',dashboard.running&&!connected);
   const context=[dashboard.device?.profile,dashboard.device?.page].filter(Boolean).join(' / ');
   $('#connection').textContent=connected?[dashboard.device.port,context].filter(Boolean).join(' · '):dashboard.running?(dashboard.connection||'Waiting for the panel'):'The host has stopped';
@@ -603,7 +604,7 @@ function renderStatus() {
   $('#host-toggle').hidden=!!dashboard.running;if(dashboard.running)hostStartError='';
   if($('#panel-status').open)renderPanelStatus();
   $('#screen-profile').textContent=profile.toUpperCase();$('#screen-page').textContent=titleCase(page);
-  $('#screen-usb').textContent=connected?'PC CONNECTED':'NO PC';$('.screen-pill')?.classList.toggle('offline',!connected);
+  $('#screen-usb').textContent=connected?(dashboard.device.transport==='ethernet'?'LAN':'USB'):'NO PC';$('.screen-pill')?.classList.toggle('offline',!connected);
   const last=dashboard.device?.last_action;
   if(last?.at>lastActionAt){if(lastActionAt)toast(`${last.ok?'✓':'✕'} ${last.label}${last.error?' · '+last.error:''}`);lastActionAt=last.at;}
   renderStatusBar();  // a stopped host or a missing panel stays in the bar instead of a toast that goes away
@@ -648,6 +649,7 @@ function panelProblem(error) {
   const pinned=/is set to use only (.+)$/.exec(error),port=['Program settings …',()=>appSettings().catch(showError)];
   // A device that opened but stayed silent may be the panel without firmware, so that stays the first thing offered.
   if(pinned)return [`Tessera is set to use only ${pinned[1]}, and no panel answered there. `+(silent?'A new panel needs its firmware first; if':'If')+' the panel has another port now, choose it in Program settings.',silent?firmware:port,error,silent?port:log];
+  if(/Ethernet/i.test(error))return ['Ethernet unavailable. Check the cable and the address in Panel → Ethernet.',log,error];
   if(/different device/i.test(error))return ['The USB device found is not a Tessera panel. Plug in the panel with its USB Serial/JTAG port.',log,error];
   return ["No panel found. Check the USB cable and use the board's USB Serial/JTAG port; a new panel needs its firmware first.",firmware,error,log];
 }

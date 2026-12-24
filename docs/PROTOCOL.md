@@ -2,11 +2,15 @@
 
 [Back to the README](../README.md)
 
-The host and the panel talk over USB Serial/JTAG at 115200 baud. On both CrowPanel Advance 7.0 boards (P4 and S3) and the Sunton ESP32-8048S070 the link is a UART at 921600 baud through the board's USB-UART bridge. This page lists every line they exchange. The source is `esp/main/main.cpp` and `esp/main/deck_model.c` on the panel, `host/panel_serial.py` and `host/tesserad.py` on the host. The current protocol is version 4; [Releasing](RELEASING.md) lists what each version added.
+By default, the host and the panel talk over USB Serial/JTAG at 115200 baud. On both CrowPanel Advance 7.0 boards (P4 and S3) and the Sunton ESP32-8048S070 the link is a UART at 921600 baud through the board's USB-UART bridge. This page lists every line they exchange. The source is `esp/main/main.cpp` and `esp/main/deck_model.c` on the panel, `host/panel_serial.py` and `host/tesserad.py` on the host. The current protocol is version 4; [Releasing](RELEASING.md) lists what each version added.
+
+## Optional Ethernet transport on the GUITION v3
+
+The [Ethernet extension](ETHERNET.md#wire-protocol) carries the same version 4 panel commands and events inside authenticated records. The additional USB command `AD_ETH` provisions or removes the pairing and toggles the interface. The optional `ethernet` object in `get_info` contains `name`, `state`, `ip`, `port`, `paired` and `enabled`. Only the Ethernet connection receives an `AD_PONG` reply to `AD_PING`.
 
 ## Framing
 
-- Each message is one UTF-8 line ending in `\n`.
+- Each message is one UTF-8 line. USB uses a trailing `\n`. Ethernet uses one encrypted record per line and omits the terminator.
 - The panel reads lines of up to 1,099 bytes and ignores a longer one without an answer. The host therefore sends a layout in chunks of 380 characters, an image in chunks of 160 bytes (512 to a panel with `"imgAck":1`) and a firmware image in chunks of 512 bytes (both hex-encoded).
 - The host sends commands as `AD_…` text lines (the prefix is historical and stays for compatibility) or as one JSON object, `{"cmd":"get_info"}`.
 - The panel answers every command except the ones marked *no answer* below. A layout, an image and a firmware update are answered at their `…_END` line. A firmware update, and an image begun with `ack`, are also answered every 2 KB of data.

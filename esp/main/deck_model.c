@@ -418,6 +418,20 @@ uint32_t deck_model_wake_sequence(void)
     model_lock(); uint32_t seq = s_wake_seq; model_unlock(); return seq;
 }
 
+static bool host_lan;
+void deck_model_switch_link(bool lan)
+{
+    model_lock();
+    host_lan = lan;
+    s_host_seen_ms = -1;
+    model_unlock();
+}
+
+bool deck_model_on_lan(void)
+{
+    model_lock(); bool lan = host_lan; model_unlock(); return lan;
+}
+
 void deck_model_note_host(void)
 {
     int64_t now = esp_timer_get_time() / 1000;

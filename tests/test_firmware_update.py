@@ -332,6 +332,8 @@ class EditorFirmwareTests(unittest.TestCase):
             ports = self.editor.usb_ports()['ports']
         self.assertEqual([item['port'] for item in ports],
                          ['/dev/ttyUSB0', str(links / 'ttyTesseraDeck'), str(links / 'serial/by-id/usb-1a86_USB_Serial-if00-port0')])
+        for item in ports[1:]:
+            self.assertEqual(item['name'], f'{item["port"]} · fixed name of /dev/ttyUSB0')
         self.assertTrue(all(item['panel'] for item in ports))
 
     def test_a_port_chosen_while_the_variable_is_set_is_saved_and_said_not_to_count(self):
