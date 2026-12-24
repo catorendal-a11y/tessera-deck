@@ -403,8 +403,8 @@ static void test_lock_covers_agents_and_mixer(){
 }
 static void test_microphone(){
     char reply[mic::ReplySize]{};
-    auto ask=[&](const std::string& op,bool raw=false){
-        return mic::command(("0123456789abcdef "+op).c_str(),reply,raw);
+    auto ask=[&](const std::string& op){
+        return mic::command(("0123456789abcdef "+op).c_str(),reply);
     };
     mic::cancel();mic::test_now=0;
     ask("ARM");assert(!strcmp(reply,"AD_MIC WAIT"));updates();
@@ -431,28 +431,25 @@ static void test_microphone(){
     for(int i=0;i<mic::Frames;++i)mic::test_frame(frame,1);
     assert(mic::view().stage==mic::Stage::Error);ask("READ 0");assert(!strcmp(reply,"AD_MIC INVALID"));
     ask("STOP");
-    for(bool raw:{false,true}){
-        ask("ARM");mic::test_now+=800;mic::approve(mic::view().generation);
-        for(int i=0;i<mic::Frames;++i){
-            if(i%20==0)ask("POLL");
-            mic::test_now+=20;mic::test_frame(frame);
-        }
-        ask("POLL");assert(!strncmp(reply,"AD_MIC READY 160000 ",20));
-        mic::command("abcdef0123456789 READ 0",reply);assert(!strcmp(reply,"AD_MIC CLOSED"));
-        ask("READ 1");assert(!strcmp(reply,"AD_MIC INVALID"));
-        for(int i=0;i<mic::Frames;++i){
-            const auto n=ask("READ "+std::to_string(i),raw);
-            if(raw){
-                assert(n==642&&!memcmp(reply+2,frame,sizeof(frame)));
-                assert(((uint8_t(reply[0])<<8)|uint8_t(reply[1]))==i);
-            }else{
-                const auto prefix="AD_MIC DATA "+std::to_string(i)+" ";
-                assert(n==prefix.size()+1280&&!memcmp(reply,prefix.data(),prefix.size()));
-                assert(!memcmp(reply+prefix.size(),"00001027",8));
-            }
-        }
-        ask("READ 499");assert(!strcmp(reply,"AD_MIC CLOSED"));
+    ask("ARM");mic::test_now+=800;mic::approve(mic::view().generation);
+    frame[mic::Frame-1]=-2;
+    for(int i=0;i<mic::Frames;++i){
+        if(i%20==0)ask("POLL");
+        frame[0]=i;  // A repeated frame with a new sequence number must fail the test.
+        mic::test_now+=20;mic::test_frame(frame);
     }
+    ask("POLL");assert(!strncmp(reply,"AD_MIC READY 160000 ",20));
+    mic::command("abcdef0123456789 READ 0",reply);assert(!strcmp(reply,"AD_MIC CLOSED"));
+    ask("READ 1");assert(!strcmp(reply,"AD_MIC INVALID"));
+    for(unsigned i=0;i<mic::Frames;++i){
+        if(i==1){ask("READ 0");assert(!strcmp(reply,"AD_MIC INVALID"));}
+        const auto n=ask("READ "+std::to_string(i));
+        char first[5];snprintf(first,sizeof(first),"%02x%02x",i&255,(i>>8)&255);
+        const auto expected="AD_MIC DATA "+std::to_string(i)+" "+first+"1027"+
+                            std::string((mic::Frame-3)*4,'0')+"feff";
+        assert(n==expected.size()&&reply[n]==0&&expected==reply);
+    }
+    ask("READ 499");assert(!strcmp(reply,"AD_MIC CLOSED"));
     ask("ARM");deck_model_set_locked(true);updates();
     assert(mic::view().stage==mic::Stage::Idle);deck_model_set_locked(false);updates();
     assert(!find(lv_layer_top(),"Test this microphone?"));

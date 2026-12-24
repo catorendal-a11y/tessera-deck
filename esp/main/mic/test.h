@@ -17,7 +17,7 @@ View view();
 void approve(unsigned generation);
 void cancel();
 void tick();
-size_t command(const char *args, char (&reply)[ReplySize], bool binary = false);
+size_t command(const char *args, char (&reply)[ReplySize]);
 
 #ifndef ESP_PLATFORM
 // Supply clock and samples in the native tests, without starting an audio device.

@@ -123,7 +123,7 @@ void approve(unsigned generation)
 #endif
 }
 
-size_t command(const char *args, char (&reply)[ReplySize], bool binary)
+size_t command(const char *args, char (&reply)[ReplySize])
 {
     std::lock_guard<std::mutex> lock(guard);
     expire();
@@ -161,22 +161,13 @@ size_t command(const char *args, char (&reply)[ReplySize], bool binary)
     if (strcmp(op, expected)) return result("INVALID");
     expires = now() + 1800;
     const auto *bytes = reinterpret_cast<const uint8_t *>(pcm + next_frame * Frame);
-    const int seq = next_frame++;
-    size_t written;
-    if (binary) {
-        reply[0] = static_cast<char>(seq >> 8);
-        reply[1] = static_cast<char>(seq & 255);
-        memcpy(reply + 2, bytes, Frame * 2);
-        written = Frame * 2 + 2;
-    } else {
-        const char hex[] = "0123456789abcdef";
-        written = snprintf(reply, ReplySize, "AD_MIC DATA %d ", seq);
-        for (int i = 0; i < Frame * 2; ++i) {
-            reply[written++] = hex[bytes[i] >> 4];
-            reply[written++] = hex[bytes[i] & 15];
-        }
-        reply[written] = 0;
+    const char hex[] = "0123456789abcdef";
+    size_t written = snprintf(reply, ReplySize, "AD_MIC DATA %d ", next_frame++);
+    for (int i = 0; i < Frame * 2; ++i) {
+        reply[written++] = hex[bytes[i] >> 4];
+        reply[written++] = hex[bytes[i] & 15];
     }
+    reply[written] = 0;
     if (next_frame == Frames) discard();
     return written;
 }

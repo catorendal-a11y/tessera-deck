@@ -21,7 +21,8 @@ To keep a WAV file, explicitly supply `--save "$HOME\Tessera-test.wav"`. Choose 
 
 - A full take has **160,000 mono samples** at 16 kHz, 16 bits each. One 20 ms frame holds 320 samples. The panel allocates 320,000 bytes for the take in PSRAM only after a tap.
 - Listen for clear speech. A live meter alone cannot establish intelligibility. The helper reports peak, RMS after removing DC, clipped samples and overruns. A constant signal, very low level or frequent clipping produces a warning. A hardware read failure or overrun rejects the take.
-- Check **Cancel** during recording and disconnect the PC during a separate test. Reconnecting must require a new confirmation. Verify that the touchscreen, brightness, icons and normal key actions still work after closing the helper and reopening Tessera.
+- Tap **Cancel** during recording and check that the helper discards the clip. The codec and touchscreen share an I²C bus, so check that touch still works immediately after cancellation and after a full recording.
+- Disconnect the PC during a separate test. Reconnecting must require a new confirmation. Verify that brightness, icons and normal key actions still work after closing the helper and reopening Tessera.
 
 ## Limits and privacy
 
