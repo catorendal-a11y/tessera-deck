@@ -11,7 +11,7 @@ if(${IDF_VERSION_MAJOR} LESS 6)
 endif()
 
 idf_component_register(
-    SRCS "esp32_p4_function_ev_board.c"
+    SRCS "esp32_p4_function_ev_board.c" "espp4a.c"
     INCLUDE_DIRS "include"
     PRIV_INCLUDE_DIRS "priv_include"
     REQUIRES ${REQ} fatfs

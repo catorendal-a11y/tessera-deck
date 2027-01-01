@@ -1,0 +1,27 @@
+# SmartArduino ESPP4-A DevKit, ESP32-P4 v3.x, 5-inch 480 x 854 portrait panel (ST7102 over MIPI DSI, touch in the same
+# chip), shown turned as 854 x 480. Pins, panel timing and init table are in
+# components/espressif__esp32_p4_function_ev_board, behind this symbol.
+CONFIG_TESSERA_BOARD_P4_ESPP4A=y
+# The ESP32-P4's PPA turns the picture; without it the CPU would do that for every redrawn area.
+CONFIG_LVGL_PORT_ENABLE_PPA=y
+# The module has a v3.x chip, which needs a build of its own. Same options as in tessera-p4-v3.defaults: the v3
+# bootloader only fits before the partition table at 0x8000 when it logs less.
+# CONFIG_ESP32P4_SELECTS_REV_LESS_V3 is not set
+CONFIG_ESP32P4_REV_MIN_301=y
+# CONFIG_BOOTLOADER_LOG_LEVEL_INFO is not set
+CONFIG_BOOTLOADER_LOG_LEVEL_WARN=y
+# The USB-C port goes to UART0 through a CH340X. The chip's USB Serial/JTAG pins are not free: GPIO24 is the backlight.
+# CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG is not set
+CONFIG_ESP_CONSOLE_UART_CUSTOM=y
+CONFIG_ESP_CONSOLE_UART_CUSTOM_NUM_0=y
+CONFIG_ESP_CONSOLE_UART_TX_GPIO=37
+CONFIG_ESP_CONSOLE_UART_RX_GPIO=38
+CONFIG_ESP_CONSOLE_UART_BAUDRATE=921600
+# CONFIG_USJ_ENABLE_USB_SERIAL_JTAG is not set
+# Without this the UART interrupt waits out every flash write and received bytes are lost.
+CONFIG_UART_ISR_IN_IRAM=y
+# The maker's examples run the module with DIO flash and PSRAM at 250 MHz.
+# CONFIG_ESPTOOLPY_FLASHMODE_QIO is not set
+CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
+# CONFIG_SPIRAM_SPEED_200M is not set
+CONFIG_SPIRAM_SPEED_250M=y

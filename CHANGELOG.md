@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+Not run on real hardware: the ESPP4-A build.
+
+- New board: SmartArduino ESPP4-A DevKit (`tessera-p4-espp4a`), an ESP32-P4 v3.x with a 5-inch 480 x 854 screen that Tessera shows turned, as 854 x 480. See [ESPP4-A DevKit](docs/ESPP4-A.md).
+- Firmware install: an ESP32-P4 v3.x chip behind a USB serial adapter was refused, since only the CrowPanel could be there and it has no build for that chip. The dialog now lists the ESPP4-A package, warns about the CrowPanel and preselects nothing.
+
 ## 1.2.13
 
 The panel firmware changes for the 12 readings, so give the panel an *Update* after you update Tessera. A panel on 1.2.12 works with this host and shows 8 readings until then.

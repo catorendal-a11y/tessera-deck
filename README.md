@@ -44,6 +44,7 @@ Questions, ideas and photos of your setup go in [Discussions](https://github.com
 |---|---|---|
 | [GUITION JC1060P470C](https://www.aliexpress.com/item/1005010022828767.html) | ESP32-P4, 7-inch, 1024 × 600 | The main board, about $35 to $42. Tested on hardware. Boards with a v3.x chip take their own package ([Install](docs/INSTALL.md#flash-the-panel)). |
 | [Elecrow CrowPanel Advance 7.0](docs/CROWPANEL.md) | ESP32-P4, 7-inch, 1024 × 600 | Works on a contributor's board, colors and touch included. |
+| [SmartArduino ESPP4-A DevKit](docs/ESPP4-A.md) | ESP32-P4, 5-inch, 854 × 480 | Experimental. Nobody has run it on the board yet. |
 | [Waveshare ESP32-S3-Touch-LCD-7](docs/S3.md) | ESP32-S3, 7-inch, 800 × 480 | Experimental. One tester has the display, touch, keys and PC actions working. |
 | [Waveshare ESP32-S3-Touch-LCD-7B](docs/S3.md) | ESP32-S3, 7-inch, 1024 × 600 | Experimental. One tester has the display, touch and the USB link working; the backlight is on/off. |
 | [Sunton ESP32-8048S070](docs/S3.md) | ESP32-S3, 7-inch, 800 × 480 | Experimental. Nobody has run it on the board yet. |
@@ -207,6 +208,7 @@ The host is the only owner of the USB port. It sends the page to the panel, rece
 | [Verification](VERIFICATION.md) | What the tests cover and what was checked on a real panel |
 | [ESP32-S3 boards](docs/S3.md) | The experimental port to four S3 boards |
 | [CrowPanel Advance 7.0](docs/CROWPANEL.md) | Building and flashing for the ESP32-P4 CrowPanel |
+| [ESPP4-A DevKit](docs/ESPP4-A.md) | Building and flashing for the 5-inch ESP32-P4 board |
 | [Roadmap](docs/ROADMAP.md) | What is not done yet |
 
 ## Credits and license

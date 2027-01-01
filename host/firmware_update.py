@@ -30,11 +30,13 @@ from typing import Callable
 FORMAT = 1
 BOARD_ID = 'tessera-p4'  # the default board of build_package
 CHIP = 'esp32p4'
-BOARD_CHIPS = {'tessera-p4': 'esp32p4', 'tessera-p4-v3': 'esp32p4', 'tessera-p4-crowpanel7': 'esp32p4', 'tessera-s3-ws7': 'esp32s3', 'tessera-s3-ws7b': 'esp32s3', 'tessera-s3-8048s070': 'esp32s3', 'tessera-s3-crowpanel7': 'esp32s3'}
-V3_BOARDS = frozenset({'tessera-p4-v3'})  # ESP32-P4 builds for chip revision v3.x; the other P4 builds are for v1.x
-P4_UART_BOARDS = frozenset({'tessera-p4-crowpanel7'})  # P4 boards whose host link is a USB-UART bridge (CH340)
+BOARD_CHIPS = {'tessera-p4': 'esp32p4', 'tessera-p4-v3': 'esp32p4', 'tessera-p4-crowpanel7': 'esp32p4', 'tessera-p4-espp4a': 'esp32p4', 'tessera-s3-ws7': 'esp32s3', 'tessera-s3-ws7b': 'esp32s3', 'tessera-s3-8048s070': 'esp32s3', 'tessera-s3-crowpanel7': 'esp32s3'}
+V3_BOARDS = frozenset({'tessera-p4-v3', 'tessera-p4-espp4a'})  # ESP32-P4 builds for chip revision v3.x; the other P4 builds are for v1.x
+P4_UART_BOARDS = frozenset({'tessera-p4-crowpanel7', 'tessera-p4-espp4a'})  # P4 boards whose host link is a USB-UART bridge (CH340)
+UART_ONLY_BOARDS = frozenset({'tessera-p4-espp4a'})  # the chip's USB Serial/JTAG pins do other work there: never on a 0x303A port
 BOARD_NAMES = {'tessera-p4': 'GUITION JC1060P470C', 'tessera-p4-v3': 'GUITION JC1060P470C (v3.x chip)',
                'tessera-p4-crowpanel7': 'Elecrow CrowPanel Advance 7.0 (ESP32-P4)',
+               'tessera-p4-espp4a': 'SmartArduino ESPP4-A DevKit (480 x 854)',
                'tessera-s3-ws7': 'Waveshare ESP32-S3-Touch-LCD-7 (800 x 480)',
                'tessera-s3-ws7b': 'Waveshare ESP32-S3-Touch-LCD-7B (1024 x 600)',
                'tessera-s3-8048s070': 'Sunton ESP32-8048S070',
@@ -244,7 +246,8 @@ def detect_chip(port: str, runner: Callable | None = None, uart: bool = False) -
     """Ask the ROM bootloader on `port` which chip it is: the way to tell boards apart when no firmware answers.
 
     Reads only (esptool read-mac) and restarts the chip afterwards. Returns the chip, its revision and the boards
-    it can be; raises InstallError when nothing answers or the chip is not one Tessera has firmware for.
+    it can be, with a "note" when a board without a build looks the same from here, so the user has to choose;
+    raises InstallError when nothing answers or the chip is not one Tessera has firmware for.
     `uart` is True when `port` is a USB-UART bridge (CH340) rather than the chip's own USB.
     """
     code, output = (runner or run_esptool)([sys.executable, '-m', 'esptool', '-p', port, '--before', 'default-reset',
@@ -257,16 +260,20 @@ def detect_chip(port: str, runner: Callable | None = None, uart: bool = False) -
     chip = name.lower().replace('-', '')
     boards = boards_for(chip, major)
     if chip == 'esp32p4' and uart:
-        # The GUITION P4 has only the chip's own USB; a P4 behind a UART bridge is the CrowPanel, which has no
-        # build for the v3.x chip yet. Offering the GUITION v3 package there would write the wrong pins.
+        # The GUITION P4 has only the chip's own USB; a P4 behind a UART bridge is the CrowPanel or the ESPP4-A.
+        # Offering the GUITION package there would write the wrong pins.
         boards = [board for board in boards if board in P4_UART_BOARDS]
-        if not boards:
-            raise InstallError(f'{port} has an {name} revision v{major}.{minor} behind a USB-UART bridge, as on the Elecrow '
-                               'CrowPanel Advance 7.0. Tessera has no firmware yet for that board with a v3.x chip, so '
-                               'nothing was written. Leave the firmware it came with on the board for now.')
+    else:
+        boards = [board for board in boards if board not in UART_ONLY_BOARDS]
     if not boards:
         raise InstallError(f'{port} has an {name}, and there is no Tessera firmware for that chip.')
-    return {'chip': chip, 'revision': f'{major}.{minor}', 'boards': boards}
+    found = {'chip': chip, 'revision': f'{major}.{minor}', 'boards': boards}
+    if chip == 'esp32p4' and uart and major >= 3:
+        # Only the ESPP4-A has a build here, but a CrowPanel with a v3.x chip looks the same to esptool.
+        found['note'] = (f'Choose the package only if this is a {BOARD_NAMES["tessera-p4-espp4a"]}. An Elecrow CrowPanel '
+                         'Advance 7.0 with a v3.x chip looks the same over USB, and Tessera has no firmware for it yet: '
+                         'leave the firmware it came with on that one.')
+    return found
 
 
 NEW_FIRMWARE_SECONDS = 30  # the new image checks itself and boots in a few seconds

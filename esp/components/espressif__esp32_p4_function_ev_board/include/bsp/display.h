@@ -41,7 +41,15 @@
 /* LCD display color space */
 #define BSP_LCD_COLOR_SPACE         (LCD_RGB_ELEMENT_ORDER_RGB)
 
-#if CONFIG_BSP_LCD_TYPE_1024_600
+#if CONFIG_TESSERA_BOARD_P4_ESPP4A
+/* SmartArduino ESPP4-A: a 480 x 854 portrait panel. Tessera is drawn for landscape screens, so LVGL draws 854 x 480
+ * and esp_lvgl_port turns it. H_RES and V_RES are the screen as LVGL and the host see it, PANEL_* the glass. */
+#define BSP_LCD_H_RES              (854)
+#define BSP_LCD_V_RES              (480)
+#define BSP_LCD_PANEL_H_RES        (480)
+#define BSP_LCD_PANEL_V_RES        (854)
+#define BSP_LCD_ROTATION           (LV_DISPLAY_ROTATION_90)
+#elif CONFIG_BSP_LCD_TYPE_1024_600
 /* LCD display definition 1024x600 */
 #define BSP_LCD_H_RES              (1024)
 #define BSP_LCD_V_RES              (600)
@@ -61,6 +69,11 @@
 #define BSP_LCD_MIPI_DSI_LCD_VSYNC    (4)
 #define BSP_LCD_MIPI_DSI_LCD_VBP      (16)
 #define BSP_LCD_MIPI_DSI_LCD_VFP      (16)
+#endif
+
+#ifndef BSP_LCD_ROTATION  /* the other panels are mounted the way they are read */
+#define BSP_LCD_PANEL_H_RES        BSP_LCD_H_RES
+#define BSP_LCD_PANEL_V_RES        BSP_LCD_V_RES
 #endif
 
 #define BSP_LCD_MIPI_DSI_LANE_NUM          (2)    // 2 data lanes

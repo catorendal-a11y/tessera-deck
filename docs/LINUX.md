@@ -46,7 +46,7 @@ Your user must be allowed to open serial ports: the group `uucp` (Arch) or `dial
 
 ## The panel link
 
-Boards with a USB-UART bridge (the CrowPanel, and the Sunton S3 board) restart when a program opens the port: Linux raises
+Boards with a USB-UART bridge (the CrowPanel, the ESPP4-A and the Sunton S3 board) restart when a program opens the port: Linux raises
 DTR and RTS before the host can lower them, and those lines drive the board's reset. The host allows for it. It waits up to
 10 s for the answer, then 1.5 s more while the board shows its boot screen, and it resends a damaged layout on the same
 open port instead of reopening it. Expect the panel to restart once when the host starts, and again whenever the host

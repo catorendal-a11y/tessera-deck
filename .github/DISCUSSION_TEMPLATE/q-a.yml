@@ -18,6 +18,7 @@ body:
       options:
         - GUITION JC1060P470C
         - Elecrow CrowPanel Advance 7.0 (ESP32-P4)
+        - SmartArduino ESPP4-A DevKit
         - Waveshare ESP32-S3-Touch-LCD-7
         - Waveshare ESP32-S3-Touch-LCD-7B
         - Sunton ESP32-8048S070

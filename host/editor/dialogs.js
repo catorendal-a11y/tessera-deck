@@ -56,11 +56,12 @@ function firmwareNote(chosen, device, host, newest = chosen) {
 /* The packages to offer and the one to preselect. `boards` is what the panel can be: its own board when a firmware
    answers, the boards with its chip when only the ROM bootloader does, null when nothing is known. A package is
    preselected only when that leaves one board: two boards with the same chip cannot be told apart before a firmware
-   runs, and nothing refuses the other board's package on a panel that does not answer. */
-function firmwareChoices(packages, boards, all) {
+   runs, and nothing refuses the other board's package on a panel that does not answer. `unsure` is the same for a
+   board without a build of its own (the "note" of firmware-detect). */
+function firmwareChoices(packages, boards, all, unsure = false) {
   const good = packages.filter(p => !p.error), fits = p => !boards || boards.includes(p.board || 'tessera-p4');
   const shown = all ? good : good.filter(fits);
-  return {shown, newest: boards?.length === 1 ? good.find(fits) : undefined, hidden: good.length - shown.length};
+  return {shown, newest: boards?.length === 1 && !unsure ? good.find(fits) : undefined, hidden: good.length - shown.length};
 }
 /* firmwareFound: what the look at the USB port found while the host has no panel (command/firmware-detect).
    firmwareBlank: no Tessera firmware answers, so an install writes everything and has to be confirmed as such. */
@@ -106,7 +107,7 @@ async function refreshFirmware() {
   const panel = found?.board ? {connected: true, firmware: found.firmware, board: found.board} : device;
   const boards = panel.connected && panel.board ? [panel.board] : found?.boards || null;
   firmwareBlank = !panel.connected;
-  const select = $('#firmware-package'), {shown, newest, hidden} = firmwareChoices(info.packages, boards, $('#firmware-all').checked);
+  const select = $('#firmware-package'), {shown, newest, hidden} = firmwareChoices(info.packages, boards, $('#firmware-all').checked, !!found?.note);
   select.replaceChildren();
   for (const p of shown) select.append(element('option', {value: p.path, text: `${info.names?.[p.board || 'tessera-p4'] || p.board} · version ${p.version}`}));
   for (const p of info.packages.filter(item => item.error)) select.append(element('option', {value: '', disabled: 'true', text: `${p.path.split(/[\\/]/).pop()} · ${p.error}`}));
@@ -123,7 +124,7 @@ async function refreshFirmware() {
   const tessera = `Tessera ${info.host || '?'}`;
   $('#firmware-device').textContent = device.connected ? `Panel connected · firmware ${device.firmware || 'unknown'}${protocol} · ${tessera}`
     : found?.board ? `Panel found on ${found.port} · firmware ${found.firmware || 'unknown'} · ${tessera}`
-    : found ? `New panel on ${found.port}: ${chipName(found.chip)} revision v${found.revision}, no Tessera firmware answers · ${tessera}`
+    : found ? `New panel on ${found.port}: ${chipName(found.chip)} revision v${found.revision}, no Tessera firmware answers · ${tessera}${found.note ? `. ${found.note}` : ''}`
     : `The panel is not connected · ${tessera}`;
   $('#firmware-detect').hidden = device.connected;
   $('#firmware-install').disabled = !select.value;
