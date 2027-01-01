@@ -672,11 +672,10 @@ class EditorDetectTests(unittest.TestCase):
         self.assertEqual(found['chip'], 'esp32s3')
         self.assertIn('read-mac', runs[0])
 
-    def test_a_p4_behind_a_usb_uart_bridge_is_a_crowpanel_not_a_guition_board(self):
-        # The GUITION P4 talks over the chip's own USB (VID 0x303A); the CrowPanel P4 through its CH340 UART bridge.
+    def test_a_p4_behind_a_usb_uart_bridge_is_a_crowpanel_or_an_espp4_a_not_a_guition_board(self):
+        # The GUITION P4 talks over the chip's own USB (VID 0x303A); the CrowPanel P4 and the ESPP4-A through a CH340.
         v3, v1 = 'Chip is ESP32-P4 (revision v3.1)\n', 'Chip is ESP32-P4 (revision v1.3)\n'
-        with self.assertRaisesRegex(fw.InstallError, 'CrowPanel.*v3'):
-            self.look_at_a_lone_silent_port(0x1A86, {'restart': True}, v3)
+        self.assertEqual(self.look_at_a_lone_silent_port(0x1A86, {'restart': True}, v3)[0]['boards'], ['tessera-p4-espp4a'])
         self.assertEqual(self.look_at_a_lone_silent_port(0x1A86, {'restart': True}, v1)[0]['boards'], ['tessera-p4-crowpanel7'])
         self.assertEqual(self.look_at_a_lone_silent_port(0x303A, {}, v3)[0]['boards'], ['tessera-p4-v3'])
 
@@ -877,9 +876,13 @@ class UpdateMessageTests(unittest.TestCase):
         for message in (went_back, self.update(usb_gap=float('inf')), self.update(usb_gap=None, hangs=True)):
             self.assertNotIn('keeps its current firmware', message, 'the image was written; that is not known')
 
-    def test_a_crowpanel_p4_with_a_v3_chip_is_told_to_keep_its_firmware(self):
-        with self.assertRaisesRegex(fw.InstallError, 'nothing was written. Leave the firmware it came with'):
-            fw.detect_chip('COM5', Mock(return_value=(0, 'Chip is ESP32-P4 (revision v3.1)\n')), uart=True)
+    def test_a_v3_chip_behind_a_uart_bridge_can_be_an_espp4_a_or_a_crowpanel_without_a_build(self):
+        # esptool sees no difference, so the answer carries the warning and the dialog preselects nothing.
+        found = fw.detect_chip('COM5', Mock(return_value=(0, 'Chip is ESP32-P4 (revision v3.1)\n')), uart=True)
+        self.assertEqual(found['boards'], ['tessera-p4-espp4a'])
+        self.assertRegex(found['note'], 'only if this is a SmartArduino ESPP4-A.*CrowPanel.*leave the firmware it came with')
+        older = fw.detect_chip('COM5', Mock(return_value=(0, 'Chip is ESP32-P4 (revision v1.3)\n')), uart=True)
+        self.assertEqual(older, {'chip': 'esp32p4', 'revision': '1.3', 'boards': ['tessera-p4-crowpanel7']})
 
 
 class SerialOtaRetryTests(unittest.TestCase):

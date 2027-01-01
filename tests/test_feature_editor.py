@@ -301,14 +301,15 @@ return {full, still, moved: config.profiles.Main.pages.Free.map(b => b.id), othe
         found = run_editor(self, r"""
 const packages = [{path: 'v3-9', board: 'tessera-p4-v3', version: '1.2.9'}, {path: 'p4-9', board: 'tessera-p4', version: '1.2.9'},
   {path: 'crow-9', board: 'tessera-p4-crowpanel7', version: '1.2.9'}, {path: 'old', version: '1.0.0'}, {path: 'bad', error: 'damaged'}];
-const pick = (boards, all) => { const c = firmwareChoices(packages, boards, all); return [c.shown.map(p => p.path), c.newest?.path || null, c.hidden]; };
+const pick = (boards, all, unsure) => { const c = firmwareChoices(packages, boards, all, unsure); return [c.shown.map(p => p.path), c.newest?.path || null, c.hidden]; };
 return {v3: pick(['tessera-p4-v3']), v1: pick(['tessera-p4', 'tessera-p4-crowpanel7']), unknown: pick(null),
-  all: pick(['tessera-p4-v3'], true), none: pick(['tessera-s3-ws7']), chip: chipName('esp32p4')};
+  unsure: pick(['tessera-p4-v3'], false, true), all: pick(['tessera-p4-v3'], true), none: pick(['tessera-s3-ws7']), chip: chipName('esp32p4')};
 """)
         self.assertEqual(found, {
             'v3': [['v3-9'], 'v3-9', 3],  # one board fits the chip: its package is chosen
             'v1': [['p4-9', 'crow-9', 'old'], None, 1],  # two boards share the chip: the user chooses
             'unknown': [['v3-9', 'p4-9', 'crow-9', 'old'], None, 0],
+            'unsure': [['v3-9'], None, 3],  # a board without a build looks the same: the user chooses
             'all': [['v3-9', 'p4-9', 'crow-9', 'old'], 'v3-9', 0],
             'none': [[], None, 4], 'chip': 'ESP32-P4'})
 

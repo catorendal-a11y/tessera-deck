@@ -175,6 +175,7 @@ jobs:
           cmake --build build/native --parallel
           build/native/test_ui build/native/out
           TESSERA_SCREEN=800x480 build/native/test_ui build/native/out-800x480  # the small layout, as ui_init picks it for 800 x 480 screens
+          TESSERA_SCREEN=854x480 build/native/test_ui build/native/out-854x480  # the same with wider keys: the ESPP4-A
       - name: Image cache benchmark
         if: needs.changes.outputs.firmware == 'true'
         shell: bash
@@ -198,6 +199,7 @@ jobs:
           - {board: tessera-s3-8048s070, target: esp32s3, defaults: boards/tessera-s3-8048s070.defaults}
           - {board: tessera-s3-crowpanel7, target: esp32s3, defaults: boards/tessera-s3-crowpanel7.defaults}
           - {board: tessera-p4-crowpanel7, target: esp32p4, defaults: boards/crowpanel-p4-7.defaults}
+          - {board: tessera-p4-espp4a, target: esp32p4, defaults: boards/espp4-a.defaults}
           - {board: tessera-p4-v3, target: esp32p4, defaults: boards/tessera-p4-v3.defaults}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

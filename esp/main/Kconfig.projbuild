@@ -11,6 +11,8 @@ menu "Tessera board"
             bool "GUITION JC1060P470C (1024 x 600, JD9165, native USB)"
         config TESSERA_BOARD_P4_CROWPANEL7
             bool "Elecrow CrowPanel Advance 7.0 (1024 x 600, EK79007, USB-UART bridge)"
+        config TESSERA_BOARD_P4_ESPP4A
+            bool "SmartArduino ESPP4-A DevKit (480 x 854 turned to 854 x 480, ST7102, USB-UART bridge)"
     endchoice
 
     choice TESSERA_BOARD
@@ -37,6 +39,7 @@ menu "Tessera board"
         default "tessera-p4-v3" if TESSERA_BOARD_P4_GUITION && !ESP32P4_SELECTS_REV_LESS_V3
         default "tessera-p4" if TESSERA_BOARD_P4_GUITION
         default "tessera-p4-crowpanel7" if TESSERA_BOARD_P4_CROWPANEL7
+        default "tessera-p4-espp4a" if TESSERA_BOARD_P4_ESPP4A
         default "tessera-s3-ws7" if TESSERA_BOARD_S3_WS7
         default "tessera-s3-ws7b" if TESSERA_BOARD_S3_WS7B
         default "tessera-s3-8048s070" if TESSERA_BOARD_S3_8048S070

@@ -69,6 +69,9 @@
 #if CONFIG_TESSERA_BOARD_P4_CROWPANEL7
 #define BSP_I2C_SCL           (GPIO_NUM_46)
 #define BSP_I2C_SDA           (GPIO_NUM_45)
+#elif CONFIG_TESSERA_BOARD_P4_ESPP4A
+#define BSP_I2C_SCL           (GPIO_NUM_48)
+#define BSP_I2C_SDA           (GPIO_NUM_49)
 #else
 #define BSP_I2C_SCL           (GPIO_NUM_8)
 #define BSP_I2C_SDA           (GPIO_NUM_7)
@@ -97,6 +100,13 @@
 #define BSP_LCD_RST           (GPIO_NUM_NC)
 #define BSP_LCD_TOUCH_RST     (GPIO_NUM_40)
 #define BSP_LCD_TOUCH_INT     (GPIO_NUM_42)
+#elif CONFIG_TESSERA_BOARD_P4_ESPP4A
+/* SmartArduino ESPP4-A DevKit. Screen and touch are one chip with two reset lines; espp4a.c drives both. The touch
+ * interrupt is not used: LVGL polls, as on the GUITION board. */
+#define BSP_LCD_BACKLIGHT     (GPIO_NUM_24)
+#define BSP_LCD_RST           (GPIO_NUM_46)
+#define BSP_LCD_TOUCH_RST     (GPIO_NUM_47)
+#define BSP_LCD_TOUCH_INT     (GPIO_NUM_NC)
 #elif CONFIG_BSP_LCD_TYPE_1024_600
 #define BSP_LCD_BACKLIGHT     (GPIO_NUM_23)
 #if !CONFIG_ESP32P4_SELECTS_REV_LESS_V3

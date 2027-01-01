@@ -38,6 +38,9 @@
 #include "esp_lcd_touch_gt911.h"
 #include "bsp_err_check.h"
 #include "esp_codec_dev_defaults.h"
+#if CONFIG_TESSERA_BOARD_P4_ESPP4A
+#include "espp4a.h"
+#endif
 
 #ifdef CONFIG_BSP_CAMERA_ENABLED
 esp_err_t bsp_camera_start(const bsp_camera_cfg_t *cfg)
@@ -120,6 +123,10 @@ esp_err_t bsp_i2c_init(void)
         .sda_io_num = BSP_I2C_SDA,
         .scl_io_num = BSP_I2C_SCL,
         .i2c_port = BSP_I2C_NUM,
+#if CONFIG_TESSERA_BOARD_P4_ESPP4A
+        .glitch_ignore_cnt = 7,
+        .flags.enable_internal_pullup = true,
+#endif
     };
     BSP_ERROR_CHECK_RETURN_ERR(i2c_new_master_bus(&i2c_bus_conf, &i2c_handle));
 
@@ -449,6 +456,11 @@ esp_err_t bsp_display_brightness_init(void)
         .timer_num = 1,
         .freq_hz = 30000,
         .clk_cfg = LEDC_USE_PLL_DIV_CLK
+#elif CONFIG_TESSERA_BOARD_P4_ESPP4A
+        .duty_resolution = LEDC_TIMER_10_BIT,
+        .timer_num = 1,
+        .freq_hz = 20000,
+        .clk_cfg = LEDC_AUTO_CLK
 #else
         .duty_resolution = LEDC_TIMER_10_BIT,
         .timer_num = 1,
@@ -621,7 +633,7 @@ static const jd9165_lcd_init_cmd_t lcd_cmd[] = {
     {0x11, (uint8_t[]){0x00}, 1, 120},
     {0x29, (uint8_t[]){0x00}, 1, 20},
 };
-#elif !CONFIG_TESSERA_BOARD_P4_CROWPANEL7  /* the CrowPanel panel (EK79007) needs no init table */
+#elif !CONFIG_TESSERA_BOARD_P4_CROWPANEL7 && !CONFIG_TESSERA_BOARD_P4_ESPP4A  /* the CrowPanel panel (EK79007) needs no init table, the ESPP4-A has its own in espp4a.c */
 static const jd9165_lcd_init_cmd_t lcd_cmd[] = {
 
     {0x30, (uint8_t[]){0x00}, 1, 0},
@@ -702,7 +714,11 @@ esp_err_t bsp_display_new_with_handles(const bsp_display_config_t *config, bsp_l
         .num_data_lanes = BSP_LCD_MIPI_DSI_LANE_NUM,
         /* phy_clk_src left at 0: IDF then picks PLL_F20M on v1.x chips and XTAL on v3.x. The old
          * MIPI_DSI_PHY_CLK_SRC_DEFAULT is always PLL_F20M, and the v3.x HAL aborts on it (#21). */
+#if CONFIG_TESSERA_BOARD_P4_ESPP4A
+        .lane_bit_rate_mbps = ESPP4A_LANE_MBPS,
+#else
         .lane_bit_rate_mbps = 750,
+#endif
     };
     esp_err_t bus_err = esp_lcd_new_dsi_bus(&bus_config, &mipi_dsi_bus);
     if (bus_err != ESP_OK) {
@@ -722,7 +738,9 @@ esp_err_t bsp_display_new_with_handles(const bsp_display_config_t *config, bsp_l
     ESP_GOTO_ON_ERROR(esp_lcd_new_panel_io_dbi(mipi_dsi_bus, &dbi_config, &io), err, TAG, "New panel IO failed");
 
     esp_lcd_panel_handle_t disp_panel = NULL;
-#if CONFIG_TESSERA_BOARD_P4_CROWPANEL7
+#if CONFIG_TESSERA_BOARD_P4_ESPP4A
+    ESP_GOTO_ON_ERROR(espp4a_panel_new(mipi_dsi_bus, io, &disp_panel), err, TAG, "New LCD panel ST7102 failed");
+#elif CONFIG_TESSERA_BOARD_P4_CROWPANEL7
     // EK79007 needs no init table: the driver's built-in sequence is what Elecrow's examples use.
     ESP_LOGI(TAG, "Install EK79007 LCD control panel (CrowPanel 7.0)");
     esp_lcd_dpi_panel_config_t dpi_config = {
@@ -936,6 +954,9 @@ esp_err_t bsp_touch_new(const bsp_touch_config_t *config, esp_lcd_touch_handle_t
     /* Initilize I2C */
     BSP_ERROR_CHECK_RETURN_ERR(bsp_i2c_init());
 
+#if CONFIG_TESSERA_BOARD_P4_ESPP4A
+    return espp4a_touch_new(i2c_handle, &tp_io_handle, ret_touch);
+#else
     /* Initialize touch */
     const esp_lcd_touch_config_t tp_cfg = {
         .x_max = BSP_LCD_H_RES,
@@ -968,6 +989,7 @@ esp_err_t bsp_touch_new(const bsp_touch_config_t *config, esp_lcd_touch_handle_t
 #else
     return esp_lcd_touch_new_i2c_gt911(tp_io_handle, &tp_cfg, ret_touch);
 #endif
+#endif // CONFIG_TESSERA_BOARD_P4_ESPP4A
 }
 
 void bsp_touch_delete(void)
@@ -997,8 +1019,8 @@ static lv_display_t *bsp_display_lcd_init(const bsp_display_cfg_t *cfg)
         .control_handle = lcd_panels.control,
         .buffer_size = cfg->buffer_size,
         .double_buffer = cfg->double_buffer,
-        .hres = BSP_LCD_H_RES,
-        .vres = BSP_LCD_V_RES,
+        .hres = BSP_LCD_PANEL_H_RES,
+        .vres = BSP_LCD_PANEL_V_RES,
         .monochrome = false,
         /* Rotation values must be same as used in esp_lcd for initial settings of the screen */
         .rotation = {
@@ -1042,7 +1064,18 @@ static lv_display_t *bsp_display_lcd_init(const bsp_display_cfg_t *cfg)
         }
     };
 
+#ifdef BSP_LCD_ROTATION
+    /* Turned under the same lock, so nothing is drawn the wrong way first. Touch follows: LVGL turns its points too. */
+    lvgl_port_lock(0);
+    lv_display_t *disp = lvgl_port_add_disp_dsi(&disp_cfg, &dpi_cfg);
+    if (disp) {
+        lv_display_set_rotation(disp, BSP_LCD_ROTATION);
+    }
+    lvgl_port_unlock();
+    return disp;
+#else
     return lvgl_port_add_disp_dsi(&disp_cfg, &dpi_cfg);
+#endif
 }
 
 static lv_indev_t *bsp_display_indev_init(lv_display_t *disp)

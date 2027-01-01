@@ -443,8 +443,9 @@ static void test_status_screen(){
             if(part.x2>room.x2){fprintf(stderr,"%s: ends at %d, the card's room at %d\n",value,(int)part.x2,(int)room.x2);++clipped;}}}
     assert(!clipped);
     assert(font_of("123.4M")!=big&&font_of("12d 23h")!=big&&font_of("23h 59m")!=big);
-    /* 4800 MHz and 2450 RPM fit in 48 px on 1024 x 600 but not in 40 px on the narrower 800 x 480 cards. */
-    assert((font_of("4800")==big)==(scale>=.9f)&&(font_of("2450")==big)==(scale>=.9f));
+    /* 4800 MHz and 2450 RPM fit in 48 px on 1024 x 600 but not in 40 px on the narrower 800 x 480 cards. The cards of
+     * 854 x 480 (ESPP4-A) are between the two; there only the check above applies. */
+    if(width!=854)assert((font_of("4800")==big)==(scale>=.9f)&&(font_of("2450")==big)==(scale>=.9f));
     /* The same card with a short value again gets the big font back. */
     longest.replace(longest.find("123.4M"),6,"9");assert(deck_model_stats_from_json(longest.c_str()));updates();assert(font_of("9")==big);
     /* Twelve readings make three rows of four, and every card is whole on the screen. A thirteenth is refused. */
@@ -655,7 +656,8 @@ static void test_notice_banner(){
     assert(lv_area_get_height(&text)==2*line&&text.x1>area.x1&&text.x2<area.x2&&text.y1>area.y1&&text.y2<area.y2);
     capture("notice_long.ppm");
     /* The two-line banner reaches over key 1: a tap on its lower edge closes it and does not press the key. */
-    {const int events=deck_model_last_event_id();tap(key_x(1),area.y2-2);assert(!banners()&&deck_model_last_event_id()==events&&taken().empty());}
+    /* On 854 x 480 the middle of key 1 is left of the banner: tap the part of the key it covers. */
+    {const int events=deck_model_last_event_id(),x=std::max(key_x(1),static_cast<int>(area.x1)+sc(20));assert(x<key_x(1)+key_w/2);tap(x,area.y2-2);assert(!banners()&&deck_model_last_event_id()==events&&taken().empty());}
     assert(deck_model_notice_from_line("warn 3 Disk almost full"));updates();
     /* A new message replaces the one on show, and each goes after its own seconds. */
     assert(deck_model_notice_from_line("warn 3 Disk almost full"));updates();assert(banner_of("Disk almost full")&&banners()==1);

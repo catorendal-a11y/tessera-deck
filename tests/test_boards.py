@@ -23,7 +23,7 @@ from test_handshake import info, panel
 S3_BOARDS = ('tessera-s3-ws7', 'tessera-s3-ws7b', 'tessera-s3-8048s070', 'tessera-s3-crowpanel7')
 
 
-P4_BOARDS = ('tessera-p4', 'tessera-p4-v3', 'tessera-p4-crowpanel7')
+P4_BOARDS = ('tessera-p4', 'tessera-p4-v3', 'tessera-p4-crowpanel7', 'tessera-p4-espp4a')
 
 
 class P4BoardTests(unittest.TestCase):
@@ -43,6 +43,17 @@ class P4BoardTests(unittest.TestCase):
         overlay = (ROOT / 'esp' / 'boards' / 'tessera-p4-v3.defaults').read_text(encoding='utf-8')
         self.assertIn('# CONFIG_ESP32P4_SELECTS_REV_LESS_V3 is not set', overlay)
         self.assertIn('"tessera-p4-v3" if TESSERA_BOARD_P4_GUITION && !ESP32P4_SELECTS_REV_LESS_V3',
+                      (ROOT / 'esp' / 'main' / 'Kconfig.projbuild').read_text(encoding='utf-8'))
+
+    def test_the_espp4_a_build_is_for_v3_chips_and_keeps_off_the_usb_pins(self):
+        self.assertIn('tessera-p4-espp4a', fw.V3_BOARDS)
+        self.assertIn('tessera-p4-espp4a', fw.P4_UART_BOARDS)
+        overlay = (ROOT / 'esp' / 'boards' / 'espp4-a.defaults').read_text(encoding='utf-8').splitlines()
+        for line in ('CONFIG_TESSERA_BOARD_P4_ESPP4A=y', '# CONFIG_ESP32P4_SELECTS_REV_LESS_V3 is not set',
+                     '# CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG is not set',  # its D- pin, GPIO24, is the backlight
+                     'CONFIG_ESP_CONSOLE_UART_BAUDRATE=921600', 'CONFIG_LVGL_PORT_ENABLE_PPA=y'):
+            self.assertIn(line, overlay)
+        self.assertIn('default "tessera-p4-espp4a" if TESSERA_BOARD_P4_ESPP4A',
                       (ROOT / 'esp' / 'main' / 'Kconfig.projbuild').read_text(encoding='utf-8'))
 
 
