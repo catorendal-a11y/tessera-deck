@@ -23,6 +23,13 @@
 #include "bsp/esp32_p4_function_ev_board.h"
 #include "espp4a.h"
 
+#if CONFIG_BSP_LCD_COLOR_FORMAT_RGB888
+#error "ESPP4-A: choose RGB565. 24-bit pixels at 36 MHz leave no room on two 440 Mbit/s lanes."
+#endif
+#if CONFIG_BSP_DISPLAY_LVGL_AVOID_TEAR
+#error "ESPP4-A: turn off BSP_DISPLAY_LVGL_AVOID_TEAR. It rules out the rotation this portrait panel needs."
+#endif
+
 static const char *TAG = "espp4a";
 
 typedef struct {

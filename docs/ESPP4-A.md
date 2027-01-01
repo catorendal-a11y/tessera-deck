@@ -34,6 +34,7 @@ Plug the cable into the USB-C port marked UART-DEBUG (a CH340X USB-UART bridge),
 | Touch | In the same chip as the screen, with the protocol of the ST7123: I2C address 0x55, SDA 49, SCL 48, polled. Its reset, GPIO47, stays high. |
 | Backlight | GPIO24, PWM at 20 kHz. That pin is also D- of the chip's USB Serial/JTAG, so this build does not use that port. |
 | Host link | UART0 (GPIO37/38) at 921600 baud through the CH340X |
+| Display options | RGB565 only, without the avoid-tearing mode: the build stops if either is changed |
 | Memory | DIO flash and PSRAM at 250 MHz, as in the maker's examples |
 
 The screen can show the picture the wrong way up for how you place the board. Change `BSP_LCD_ROTATION` in `include/bsp/display.h` to `LV_DISPLAY_ROTATION_270` and build again; touch follows.
